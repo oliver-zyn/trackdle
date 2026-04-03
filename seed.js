@@ -1,0 +1,151 @@
+const fs = require('fs');
+const path = require('path');
+
+const CATEGORIES = [
+  {
+    id: 'popular',
+    name: 'Mais Populares',
+    description: 'As musicas mais iconicas de todos os tempos',
+    playlists: [1257015791, 1036183001],
+  },
+  {
+    id: 'br',
+    name: 'Brasil',
+    description: 'O melhor da musica brasileira',
+    playlists: [9544955922, 1505221293, 12994646443, 556502217],
+  },
+  {
+    id: 'rock',
+    name: 'Rock',
+    description: 'Classicos do rock em todas as eras',
+    playlists: [1914493102, 1306931615],
+  },
+  {
+    id: 'hiphop',
+    name: 'Hip-Hop',
+    description: 'Os essenciais do rap e hip-hop',
+    playlists: [2341704526, 790589061, 6139657744],
+  },
+  {
+    id: 'pop',
+    name: 'Pop',
+    description: 'Os maiores hits pop',
+    playlists: [8291876982, 4888783264],
+  },
+];
+
+async function fetchPlaylistTracks(playlistId) {
+  const tracks = [];
+  let url = `https://api.deezer.com/playlist/${playlistId}/tracks?limit=100`;
+
+  while (url) {
+    const res = await fetch(url);
+    if (!res.ok) {
+      console.warn(`  [!] Falha ao buscar playlist ${playlistId}: ${res.status}`);
+      break;
+    }
+    const data = await res.json();
+    if (data.error) {
+      console.warn(`  [!] Erro na playlist ${playlistId}: ${data.error.message}`);
+      break;
+    }
+    tracks.push(...(data.data || []));
+    url = data.next || null;
+  }
+
+  return tracks;
+}
+
+function extractTracks(rawTracks) {
+  const seen = new Set();
+  const tracks = [];
+
+  for (const t of rawTracks) {
+    if (!t.title || !t.artist || !t.preview) continue;
+
+    const key = `${t.title}::${t.artist.name}`.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    tracks.push({
+      title: t.title,
+      artist: t.artist.name,
+      album: t.album?.title || '',
+      preview: t.preview,
+      cover: t.album?.cover_xl || t.album?.cover_big || t.album?.cover || '',
+      deezerId: t.id,
+    });
+  }
+
+  return tracks;
+}
+
+async function main() {
+  console.log('TRACKDLE - Seed de musicas\n');
+
+  const result = {};
+
+  for (const cat of CATEGORIES) {
+    console.log(`[${cat.id}] ${cat.name}`);
+    const allTracks = [];
+
+    for (const pid of cat.playlists) {
+      console.log(`  Buscando playlist ${pid}...`);
+      const tracks = await fetchPlaylistTracks(pid);
+      console.log(`  -> ${tracks.length} tracks`);
+      allTracks.push(...tracks);
+    }
+
+    const tracks = extractTracks(allTracks);
+    console.log(`  = ${tracks.length} musicas unicas com preview\n`);
+
+    result[cat.id] = {
+      name: cat.name,
+      description: cat.description,
+      tracks: tracks,
+    };
+  }
+
+  const warnings = [];
+  for (const [id, cat] of Object.entries(result)) {
+    if (cat.tracks.length === 0) {
+      warnings.push(`[!] Categoria "${id}" ficou com 0 musicas!`);
+    } else if (cat.tracks.length < 30) {
+      warnings.push(`[!] Categoria "${id}" tem so ${cat.tracks.length} musicas (vai repetir rapido)`);
+    }
+  }
+
+  if (warnings.length) {
+    console.warn('\n' + warnings.join('\n'));
+  }
+
+  const totalTracks = Object.values(result).reduce((sum, c) => sum + c.tracks.length, 0);
+  if (totalTracks === 0) {
+    console.error('\nNenhuma musica encontrada em nenhuma categoria. Abortando.');
+    process.exit(1);
+  }
+
+  const outPath = path.join(__dirname, 'tracks.json');
+  if (fs.existsSync(outPath)) {
+    const existing = JSON.parse(fs.readFileSync(outPath, 'utf-8'));
+    for (const [id, cat] of Object.entries(result)) {
+      if (cat.tracks.length === 0 && existing[id]?.tracks?.length > 0) {
+        console.log(`  [!] Mantendo dados anteriores para "${id}" (${existing[id].tracks.length} musicas)`);
+        result[id] = existing[id];
+      }
+    }
+  }
+
+  fs.writeFileSync(outPath, JSON.stringify(result, null, 2), 'utf-8');
+  console.log(`\nSalvo em ${outPath}`);
+
+  console.log('\nResumo:');
+  for (const [id, cat] of Object.entries(result)) {
+    console.log(`  ${id}: ${cat.tracks.length} musicas`);
+  }
+}
+
+main().catch(err => {
+  console.error('Erro fatal:', err);
+  process.exit(1);
+});

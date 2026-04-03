@@ -1,0 +1,13 @@
+{
+  "name": "trackdle",
+  "version": "1.0.0",
+  "description": "Adivinhe o album do dia pelo trecho de audio",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "seed": "node seed.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0"
+  }
+}
