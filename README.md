@@ -30,7 +30,7 @@ npm install
 npm start
 ```
 
-Abra http://localhost:3000. Na primeira vez, o `npm start` roda o seed (`seed.js`), que busca as músicas nas playlists do Deezer e grava o `tracks.json` (leva uns 10 segundos). Para atualizar a lista depois, rode `npm run seed`.
+Abra http://localhost:3000. Na primeira vez, o `npm start` roda o seed (`seed.js`), que busca as músicas nas playlists do Deezer e grava o `tracks.json` (leva uns 10 segundos). Para atualizar a lista depois, rode `npm run seed`. A música do dia sai da posição na lista, então um seed novo pode trocar a música no meio do dia.
 
 Variáveis de ambiente (todas opcionais):
 
@@ -44,7 +44,13 @@ Se o Deezer não responder, o jogo continua aberto e avisa no player e na busca;
 
 ## Deploy
 
-Roda em qualquer hospedagem de Node com acesso à internet, como Render ou Railway: Node 18+, comando de start `npm start` e `TRUST_PROXY=1`. O seed roda na primeira subida se o `tracks.json` não existir (ou rode `npm run seed` no build, para a subida ser mais rápida). Não há banco de dados nem disco persistente: o áudio do dia, os links de preview e as buscas ficam em cache na memória.
+Roda em qualquer hospedagem de Node com acesso à internet, como Render ou Railway:
+
+- build: `npm ci && npm run seed`
+- start: `npm start`
+- variável: `TRUST_PROXY=1`
+
+Rode o seed no build, e não só na subida: assim o `tracks.json` fica na imagem publicada e a lista não muda a cada reinício (o que trocaria a música do dia). Não há banco de dados nem disco persistente: o áudio do dia, os links de preview e as buscas ficam em cache na memória.
 
 ## Status
 
