@@ -11,9 +11,13 @@ let currentMode = localStorage.getItem('trackdle_mode') || 'popular';
 const audioEl = document.getElementById('audio');
 audioEl.volume = (localStorage.getItem('trackdle_volume') || 80) / 100;
 
+function utcDay() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+// O dia do jogo e o do servidor (vira a meia-noite UTC), nao o do relogio local.
 function todayKey() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  return daily?.day || utcDay();
 }
 
 function stateKey() { return `trackdle_state_${currentMode}`; }
@@ -419,9 +423,10 @@ function addGuessRow(g, animate) {
   hist.appendChild(row);
 }
 
-function getTimeUntilMidnight() {
+function getTimeUntilNextDay() {
   const now = new Date();
-  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const tomorrow = new Date(now);
+  tomorrow.setUTCHours(24, 0, 0, 0);
   const diff = tomorrow - now;
   const h = String(Math.floor(diff / 3600000)).padStart(2, '0');
   const m = String(Math.floor((diff % 3600000) / 60000)).padStart(2, '0');
@@ -432,7 +437,11 @@ function getTimeUntilMidnight() {
 function startCountdown() {
   if (countdownInterval) clearInterval(countdownInterval);
   const el = document.getElementById('modal-countdown');
-  const update = () => { el.textContent = `proxima musica em ${getTimeUntilMidnight()}`; };
+  const update = () => {
+    el.textContent = utcDay() !== daily.day
+      ? 'nova musica disponivel! recarregue a pagina'
+      : `proxima musica em ${getTimeUntilNextDay()}`;
+  };
   update();
   countdownInterval = setInterval(update, 1000);
 }
