@@ -7,7 +7,11 @@ const PORT = process.env.PORT || 3000;
 const RELOAD_SECRET = process.env.RELOAD_SECRET || '';
 // Quantos proxies ficam na frente do app (1 no Render ou no Railway). Sem isso,
 // o rate limit ve o IP do proxy e todos os jogadores dividem o mesmo limite.
-const TRUST_PROXY = Number(process.env.TRUST_PROXY) || 0;
+const proxyHops = Number(process.env.TRUST_PROXY || 0);
+const TRUST_PROXY = Number.isInteger(proxyHops) && proxyHops > 0 ? proxyHops : 0;
+if (!TRUST_PROXY && process.env.TRUST_PROXY && process.env.TRUST_PROXY !== '0') {
+  console.warn(`TRUST_PROXY="${process.env.TRUST_PROXY}" ignorado: use o numero de proxies (ex.: 1).`);
+}
 const DEEZER_TIMEOUT_MS = 5000;
 const AUDIO_TIMEOUT_MS = 15000;
 // Os links de preview do Deezer expiram em cerca de 15 minutos.
