@@ -81,6 +81,11 @@ function extractTracks(rawTracks) {
 }
 
 async function main() {
+  const outPath = path.join(__dirname, 'tracks.json');
+  if (process.argv.includes('--if-missing') && fs.existsSync(outPath)) {
+    return;
+  }
+
   console.log('TRACKDLE - Seed de musicas\n');
 
   const result = {};
@@ -125,7 +130,6 @@ async function main() {
     process.exit(1);
   }
 
-  const outPath = path.join(__dirname, 'tracks.json');
   if (fs.existsSync(outPath)) {
     const existing = JSON.parse(fs.readFileSync(outPath, 'utf-8'));
     for (const [id, cat] of Object.entries(result)) {

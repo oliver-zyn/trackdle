@@ -44,7 +44,7 @@ let tracksData = {};
 function loadTracks() {
   const filePath = path.join(__dirname, 'tracks.json');
   if (!fs.existsSync(filePath)) {
-    console.error('tracks.json nao encontrado. Rode "node seed.js" primeiro.');
+    console.error('tracks.json nao encontrado. Rode "npm run seed" primeiro.');
     process.exit(1);
   }
   tracksData = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
