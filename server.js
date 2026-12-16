@@ -64,6 +64,16 @@ function loadTracks() {
 
 loadTracks();
 
+// Aceita so modos do proprio tracks.json (nada de "__proto__" ou "constructor").
+function getCategory(mode) {
+  if (typeof mode !== 'string' || !Object.hasOwn(tracksData, mode)) return null;
+  const category = tracksData[mode];
+  return Array.isArray(category?.tracks) && category.tracks.length > 0 ? category : null;
+}
+
+// Express 4 nao trata erro de handler async: sem isso, uma excecao derruba o processo.
+const route = handler => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+
 // O dia do jogo vira a meia-noite UTC, igual para todos os jogadores.
 function dayIdx(count, now = Date.now()) {
   return Math.floor((now - Date.UTC(2024, 0, 1)) / 86400000) % count;
@@ -161,11 +171,11 @@ setInterval(() => {
 
 const audioCache = new Map();
 
-app.get('/api/preview', async (req, res) => {
+app.get('/api/preview', route(async (req, res) => {
   const mode = req.query.mode || 'popular';
-  const category = tracksData[mode];
-  if (!category || category.tracks.length === 0) {
-    return res.status(404).json({ error: `Modo "${mode}" nao encontrado.` });
+  const category = getCategory(mode);
+  if (!category) {
+    return res.status(404).json({ error: 'Modo nao encontrado.' });
   }
 
   const now = Date.now();
@@ -200,14 +210,14 @@ app.get('/api/preview', async (req, res) => {
     previewCache.delete(previewKey(track, now));
     res.status(502).json({ error: AUDIO_ERROR });
   }
-});
+}));
 
-app.get('/api/today', async (req, res) => {
+app.get('/api/today', route(async (req, res) => {
   const mode = req.query.mode || 'popular';
-  const category = tracksData[mode];
+  const category = getCategory(mode);
 
-  if (!category || category.tracks.length === 0) {
-    return res.status(404).json({ error: `Modo "${mode}" nao encontrado.` });
+  if (!category) {
+    return res.status(404).json({ error: 'Modo nao encontrado.' });
   }
 
   const now = Date.now();
@@ -224,13 +234,13 @@ app.get('/api/today', async (req, res) => {
     day: utcDay(now),
     dayNumber: idx + 1,
   });
-});
+}));
 
 const searchCache = new Map();
 const SEARCH_CACHE_TTL = 600000;
 
-app.get('/api/search', rateLimit(60), async (req, res) => {
-  const q = (req.query.q || '').trim().toLowerCase();
+app.get('/api/search', rateLimit(60), route(async (req, res) => {
+  const q = (typeof req.query.q === 'string' ? req.query.q : '').trim().toLowerCase();
   if (q.length < 2) return res.json([]);
 
   const cached = searchCache.get(q);
@@ -259,7 +269,7 @@ app.get('/api/search', rateLimit(60), async (req, res) => {
     console.warn(`Deezer: busca "${q}" falhou (${err.message})`);
     res.status(502).json({ error: SEARCH_ERROR });
   }
-});
+}));
 
 app.post('/api/reload', (req, res) => {
   if (!RELOAD_SECRET || req.headers['x-reload-secret'] !== RELOAD_SECRET) {
