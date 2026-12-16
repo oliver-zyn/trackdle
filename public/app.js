@@ -4,7 +4,7 @@ const BLUR_STEPS   = [22, 14, 7, 3, 0.5, 0];
 const BRIGHT_STEPS = [0.28, 0.45, 0.65, 0.82, 0.96, 1];
 
 let daily = null, guesses = [], phase = 'playing';
-let sugs = [], activeIdx = -1, progressTimer = null, isPlaying = false, audioReady = false;
+let sugs = [], activeIdx = -1, progressTimer = null, isPlaying = false, audioReady = false, audioFailed = false;
 let countdownInterval = null;
 let modes = [];
 let currentMode = localStorage.getItem('trackdle_mode') || 'popular';
@@ -123,29 +123,51 @@ async function loadDaily() {
     initGame();
     showView('game');
   } catch (err) {
-    document.getElementById('error-msg').textContent = err.message;
+    document.getElementById('error-msg').textContent =
+      err instanceof TypeError ? 'Erro ao conectar com o servidor.' : err.message;
     showView('error');
   }
 }
 
+function retryLoad() {
+  if (modes.length) loadDaily(); else init();
+}
+
+function loadAudio(retry) {
+  audioReady = false;
+  audioFailed = false;
+  document.getElementById('player-error').classList.add('hidden');
+  // O dia vai no endereco para o navegador nao reaproveitar o audio de ontem.
+  const params = new URLSearchParams({ mode: currentMode, day: daily.day });
+  if (retry) params.set('retry', Date.now());
+  audioEl.src = `/api/preview?${params}`;
+  audioEl.load();
+}
+
+function retryAudio() {
+  loadAudio(true);
+}
+
 function initGame() {
   sugs = []; activeIdx = -1;
-  document.getElementById('cover-img').src = daily.cover;
+  stopAudio();
+  const cover = document.getElementById('cover-img');
+  cover.style.visibility = '';
+  cover.onerror = () => { cover.style.visibility = 'hidden'; };
+  cover.src = daily.cover;
   document.getElementById('history').innerHTML = '';
   document.getElementById('ginput').value = '';
   document.getElementById('modal').classList.add('hidden');
-  audioEl.src = `/api/preview?mode=${encodeURIComponent(currentMode)}`;
-  audioEl.load();
-  audioReady = false;
-  document.getElementById('btn-play').disabled = true;
   audioEl.oncanplaythrough = () => {
     audioReady = true;
-    document.getElementById('btn-play').disabled = false;
   };
   audioEl.onerror = () => {
     audioReady = false;
-    document.getElementById('btn-play').disabled = false;
+    audioFailed = true;
+    stopAudio();
+    document.getElementById('player-error').classList.remove('hidden');
   };
+  loadAudio(false);
 
   const saved = loadState();
   if (saved && saved.guesses.length > 0) {
@@ -254,6 +276,11 @@ function playClip() {
   const btn  = document.getElementById('btn-play');
   const fill = document.getElementById('progress-fill');
 
+  if (audioFailed) {
+    document.getElementById('player-error').classList.remove('hidden');
+    showToast('audio indisponivel');
+    return;
+  }
   if (!audioReady) {
     showToast('carregando audio...');
     return;
@@ -306,13 +333,24 @@ function showDropdownLoading() {
   drop.classList.remove('hidden');
 }
 
+function showDropdownError(msg) {
+  sugs = [];
+  const drop = document.getElementById('dropdown');
+  drop.innerHTML = `<div class="sug-error" role="alert">${esc(msg)}</div>`;
+  drop.classList.remove('hidden');
+}
+
 async function searchDeezer(q) {
   if (searchController) searchController.abort();
   searchController = new AbortController();
 
   try {
     const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: searchController.signal });
-    const data = await res.json();
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !Array.isArray(data)) {
+      showDropdownError(data?.error || 'Busca indisponivel. Tente novamente em instantes.');
+      return;
+    }
     sugs = data.map(t => ({ title: t.title, artist: t.artist }));
     if (sugs.length) {
       renderDropdown();
@@ -325,8 +363,7 @@ async function searchDeezer(q) {
     }
   } catch (err) {
     if (err.name === 'AbortError') return;
-    sugs = [];
-    document.getElementById('dropdown').classList.add('hidden');
+    showDropdownError('Erro ao conectar com o servidor.');
   }
 }
 
@@ -448,7 +485,10 @@ function startCountdown() {
 
 function showModal() {
   const won = phase === 'won';
-  document.getElementById('modal-cover').src       = daily.cover;
+  const cover = document.getElementById('modal-cover');
+  cover.style.display = '';
+  cover.onerror = () => { cover.style.display = 'none'; };
+  cover.src = daily.cover;
   document.getElementById('modal-title').textContent = won ? 'acertou!' : 'era essa!';
   document.getElementById('modal-title').style.color = won ? '#E8A020' : '#F5F0E8';
   document.getElementById('modal-album').textContent = daily.title;
