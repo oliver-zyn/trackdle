@@ -476,11 +476,10 @@ function addGuessRow(g, animate) {
   hist.appendChild(row);
 }
 
+// Conta a partir do tempo que o servidor informou, nao do relogio do aparelho.
 function getTimeUntilNextDay() {
-  const now = new Date();
-  const tomorrow = new Date(now);
-  tomorrow.setUTCHours(24, 0, 0, 0);
-  const diff = tomorrow - now;
+  const diff = daily.nextDayIn * 1000 - (Date.now() - daily.loadedAt);
+  if (!(diff > 0)) return null;
   const h = String(Math.floor(diff / 3600000)).padStart(2, '0');
   const m = String(Math.floor((diff % 3600000) / 60000)).padStart(2, '0');
   const s = String(Math.floor((diff % 60000) / 1000)).padStart(2, '0');
@@ -491,9 +490,10 @@ function startCountdown() {
   if (countdownInterval) clearInterval(countdownInterval);
   const el = document.getElementById('modal-countdown');
   const update = () => {
-    el.textContent = utcDay() !== daily.day
-      ? 'nova musica disponivel! recarregue a pagina'
-      : `proxima musica em ${getTimeUntilNextDay()}`;
+    const left = getTimeUntilNextDay();
+    el.textContent = left
+      ? `proxima musica em ${left}`
+      : 'nova musica disponivel! recarregue a pagina';
   };
   update();
   countdownInterval = setInterval(update, 1000);
