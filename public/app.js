@@ -111,18 +111,25 @@ async function switchMode(mode) {
   await loadDaily();
 }
 
+let loadSeq = 0;
+
 async function loadDaily() {
+  // Se o jogador trocar de modo de novo antes da resposta, so a ultima vale.
+  const seq = ++loadSeq;
   showView('loading');
   document.getElementById('logo-sub').textContent = 'carregando musica do dia...';
 
   try {
     document.getElementById('loading-msg').textContent = 'buscando faixa...';
-    daily = await fetchToday(currentMode);
+    const data = await fetchToday(currentMode);
+    if (seq !== loadSeq) return;
+    daily = { ...data, loadedAt: Date.now() };
     document.getElementById('logo-sub').textContent = 'adivinhe a musica do dia pelo trecho de audio';
     document.getElementById('btn-stats').classList.remove('hidden');
     initGame();
     showView('game');
   } catch (err) {
+    if (seq !== loadSeq) return;
     document.getElementById('error-msg').textContent =
       err instanceof TypeError ? 'Erro ao conectar com o servidor.' : err.message;
     showView('error');
@@ -138,7 +145,7 @@ function loadAudio(retry) {
   audioFailed = false;
   document.getElementById('player-error').classList.add('hidden');
   // O dia vai no endereco para o navegador nao reaproveitar o audio de ontem.
-  const params = new URLSearchParams({ mode: currentMode, day: daily.day });
+  const params = new URLSearchParams({ mode: daily.mode, day: daily.day });
   if (retry) params.set('retry', Date.now());
   audioEl.src = `/api/preview?${params}`;
   audioEl.load();
@@ -489,6 +496,8 @@ function startCountdown() {
 }
 
 function showModal() {
+  // Um setTimeout antigo pode disparar depois de trocar de modo: nao revela a resposta.
+  if (phase === 'playing') return;
   const won = phase === 'won';
   const cover = document.getElementById('modal-cover');
   cover.style.display = '';
