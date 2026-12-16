@@ -5,6 +5,9 @@ const path = require('path');
 const app = express();
 const PORT = process.env.PORT || 3000;
 const RELOAD_SECRET = process.env.RELOAD_SECRET || '';
+// Quantos proxies ficam na frente do app (1 no Render ou no Railway). Sem isso,
+// o rate limit ve o IP do proxy e todos os jogadores dividem o mesmo limite.
+const TRUST_PROXY = Number(process.env.TRUST_PROXY) || 0;
 const DEEZER_TIMEOUT_MS = 5000;
 const AUDIO_TIMEOUT_MS = 15000;
 // Os links de preview do Deezer expiram em cerca de 15 minutos.
@@ -13,6 +16,7 @@ const AUDIO_ERROR = 'Nao foi possivel carregar o audio do Deezer. Tente novament
 const SEARCH_ERROR = 'Busca indisponivel: o Deezer nao respondeu. Tente novamente em instantes.';
 
 app.disable('x-powered-by');
+if (TRUST_PROXY > 0) app.set('trust proxy', TRUST_PROXY);
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
