@@ -5,6 +5,12 @@ const path = require('path');
 const app = express();
 const PORT = process.env.PORT || 3000;
 const RELOAD_SECRET = process.env.RELOAD_SECRET || '';
+const DEEZER_TIMEOUT_MS = 5000;
+const AUDIO_TIMEOUT_MS = 15000;
+// Os links de preview do Deezer expiram em cerca de 15 minutos.
+const PREVIEW_TTL_MS = 10 * 60 * 1000;
+const AUDIO_ERROR = 'Nao foi possivel carregar o audio do Deezer. Tente novamente em instantes.';
+const SEARCH_ERROR = 'Busca indisponivel: o Deezer nao respondeu. Tente novamente em instantes.';
 
 app.disable('x-powered-by');
 app.use((req, res, next) => {
@@ -54,8 +60,33 @@ function loadTracks() {
 
 loadTracks();
 
-function dayIdx(count) {
-  return Math.floor((Date.now() - Date.UTC(2024, 0, 1)) / 86400000) % count;
+// O dia do jogo vira a meia-noite UTC, igual para todos os jogadores.
+function dayIdx(count, now = Date.now()) {
+  return Math.floor((now - Date.UTC(2024, 0, 1)) / 86400000) % count;
+}
+
+function utcDay(now = Date.now()) {
+  return new Date(now).toISOString().slice(0, 10);
+}
+
+function secondsUntilNextDay(now = Date.now()) {
+  const next = new Date(now);
+  next.setUTCHours(24, 0, 0, 0);
+  return Math.max(1, Math.ceil((next - now) / 1000));
+}
+
+function normalize(s) {
+  return (s || '').toLowerCase().replace(/\s*\(.*?\)\s*/g, '').replace(/\s*feat\.?.*/i, '').trim();
+}
+
+async function deezer(pathAndQuery) {
+  const res = await fetch(`https://api.deezer.com${pathAndQuery}`, {
+    signal: AbortSignal.timeout(DEEZER_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  if (data.error) throw new Error(data.error.message || 'erro do Deezer');
+  return data;
 }
 
 app.use(express.static(path.join(__dirname, 'public')));
@@ -74,44 +105,51 @@ app.get('/api/modes', (req, res) => {
 
 const previewCache = new Map();
 
+function previewKey(track, now = Date.now()) {
+  return `${utcDay(now)}:${track.deezerId}`;
+}
+
 async function freshPreview(track) {
-  const today = new Date().toISOString().slice(0, 10);
-  const cacheKey = `${today}:${track.deezerId}`;
-  if (previewCache.has(cacheKey)) return previewCache.get(cacheKey);
+  const cacheKey = previewKey(track);
+  const cached = previewCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < PREVIEW_TTL_MS) return cached;
 
+  let found = null;
   try {
-    const res = await fetch(`https://api.deezer.com/track/${track.deezerId}`);
-    const data = await res.json();
-    if (data.preview) {
-      const result = {
-        preview: data.preview,
-        cover: data.album?.cover_xl || data.album?.cover_big || track.cover,
-      };
-      previewCache.set(cacheKey, result);
-      return result;
-    }
-  } catch {}
+    const data = await deezer(`/track/${track.deezerId}`);
+    if (data.preview) found = data;
+  } catch (err) {
+    console.warn(`Deezer: faixa ${track.deezerId} falhou (${err.message})`);
+  }
 
-  try {
-    const q = `${track.title} ${track.artist}`;
-    const res = await fetch(`https://api.deezer.com/search/track?q=${encodeURIComponent(q)}&limit=10`);
-    const data = await res.json();
-    const match = (data.data || []).find(t => t.preview);
-    if (match) {
-      const result = {
-        preview: match.preview,
-        cover: match.album?.cover_xl || match.album?.cover_big || track.cover,
-      };
-      previewCache.set(cacheKey, result);
-      return result;
+  if (!found) {
+    try {
+      const q = `${track.title} ${track.artist}`;
+      const data = await deezer(`/search/track?q=${encodeURIComponent(q)}&limit=10`);
+      // So aceita a mesma faixa do mesmo artista, para nao tocar outra musica.
+      found = (data.data || []).find(t =>
+        t.preview &&
+        normalize(t.title) === normalize(track.title) &&
+        normalize(t.artist?.name) === normalize(track.artist)
+      ) || null;
+    } catch (err) {
+      console.warn(`Deezer: busca por "${track.title}" falhou (${err.message})`);
     }
-  } catch {}
+  }
 
-  return { preview: track.preview, cover: track.cover };
+  if (!found) return cached || { preview: track.preview, cover: track.cover };
+
+  const result = {
+    preview: found.preview,
+    cover: found.album?.cover_xl || found.album?.cover_big || track.cover,
+    ts: Date.now(),
+  };
+  previewCache.set(cacheKey, result);
+  return result;
 }
 
 setInterval(() => {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = utcDay();
   for (const [key] of previewCache) {
     if (!key.startsWith(today)) previewCache.delete(key);
   }
@@ -123,40 +161,40 @@ app.get('/api/preview', async (req, res) => {
   const mode = req.query.mode || 'popular';
   const category = tracksData[mode];
   if (!category || category.tracks.length === 0) {
-    return res.status(404).end();
+    return res.status(404).json({ error: `Modo "${mode}" nao encontrado.` });
   }
 
-  const idx = dayIdx(category.tracks.length);
-  const today = new Date().toISOString().slice(0, 10);
+  const now = Date.now();
+  const today = utcDay(now);
   const audioCacheKey = `${today}:${mode}`;
-
-  if (audioCache.has(audioCacheKey)) {
+  // O endereco e o mesmo todo dia: o navegador so pode guardar o audio ate a virada.
+  const sendAudio = buffer => {
     res.setHeader('Content-Type', 'audio/mpeg');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
-    return res.send(audioCache.get(audioCacheKey));
-  }
+    res.setHeader('Cache-Control', `public, max-age=${secondsUntilNextDay(now)}`);
+    res.send(buffer);
+  };
 
-  const track = category.tracks[idx];
+  if (audioCache.has(audioCacheKey)) return sendAudio(audioCache.get(audioCacheKey));
+
+  const track = category.tracks[dayIdx(category.tracks.length, now)];
   const fresh = await freshPreview(track);
-
-  if (!fresh.preview) return res.status(404).end();
+  if (!fresh.preview) return res.status(502).json({ error: AUDIO_ERROR });
 
   try {
-    const audioRes = await fetch(fresh.preview);
-    if (!audioRes.ok) return res.status(502).end();
-
+    const audioRes = await fetch(fresh.preview, { signal: AbortSignal.timeout(AUDIO_TIMEOUT_MS) });
+    if (!audioRes.ok) throw new Error(`HTTP ${audioRes.status}`);
     const buffer = Buffer.from(await audioRes.arrayBuffer());
 
-    audioCache.set(audioCacheKey, buffer);
     for (const [key] of audioCache) {
       if (!key.startsWith(today)) audioCache.delete(key);
     }
-
-    res.setHeader('Content-Type', 'audio/mpeg');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
-    res.send(buffer);
-  } catch {
-    res.status(502).end();
+    audioCache.set(audioCacheKey, buffer);
+    sendAudio(buffer);
+  } catch (err) {
+    console.warn(`Deezer: audio do modo "${mode}" falhou (${err.message})`);
+    // O link pode ter expirado: a proxima tentativa pede um novo ao Deezer.
+    previewCache.delete(previewKey(track, now));
+    res.status(502).json({ error: AUDIO_ERROR });
   }
 });
 
@@ -168,7 +206,8 @@ app.get('/api/today', async (req, res) => {
     return res.status(404).json({ error: `Modo "${mode}" nao encontrado.` });
   }
 
-  const idx = dayIdx(category.tracks.length);
+  const now = Date.now();
+  const idx = dayIdx(category.tracks.length, now);
   const track = category.tracks[idx];
   const fresh = await freshPreview(track);
 
@@ -177,8 +216,8 @@ app.get('/api/today', async (req, res) => {
     artist: track.artist,
     album: track.album,
     cover: fresh.cover,
-    preview: fresh.preview,
     mode: mode,
+    day: utcDay(now),
     dayNumber: idx + 1,
   });
 });
@@ -196,14 +235,7 @@ app.get('/api/search', rateLimit(60), async (req, res) => {
   }
 
   try {
-    const dRes = await fetch(`https://api.deezer.com/search/track?q=${encodeURIComponent(q)}&limit=6`);
-    const data = await dRes.json();
-
-    if (data.error) {
-      console.warn(`Deezer search error: ${data.error.message}`);
-      return res.json([]);
-    }
-
+    const data = await deezer(`/search/track?q=${encodeURIComponent(q)}&limit=6`);
     const results = (data.data || []).map(t => ({
       title: t.title,
       artist: t.artist?.name || '',
@@ -220,8 +252,8 @@ app.get('/api/search', rateLimit(60), async (req, res) => {
 
     res.json(results);
   } catch (err) {
-    console.warn(`Deezer search failed: ${err.message}`);
-    res.json([]);
+    console.warn(`Deezer: busca "${q}" falhou (${err.message})`);
+    res.status(502).json({ error: SEARCH_ERROR });
   }
 });
 
