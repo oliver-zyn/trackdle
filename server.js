@@ -307,6 +307,9 @@ app.post('/api/reload', (req, res) => {
   }
   try {
     loadTracks();
+    // A lista nova pode mudar a musica do dia: descarta o audio e os links antigos.
+    audioCache.clear();
+    previewCache.clear();
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
