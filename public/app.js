@@ -4,16 +4,20 @@ const BLUR_STEPS   = [22, 14, 7, 3, 0.5, 0];
 const BRIGHT_STEPS = [0.28, 0.45, 0.65, 0.82, 0.96, 1];
 
 let daily = null, guesses = [], phase = 'playing';
-let sugs = [], activeIdx = -1, progressTimer = null, isPlaying = false, audioReady = false;
+let sugs = [], activeIdx = -1, progressTimer = null, isPlaying = false, audioReady = false, audioFailed = false;
 let countdownInterval = null;
 let modes = [];
 let currentMode = localStorage.getItem('trackdle_mode') || 'popular';
 const audioEl = document.getElementById('audio');
 audioEl.volume = (localStorage.getItem('trackdle_volume') || 80) / 100;
 
+function utcDay() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+// O dia do jogo e o do servidor (vira a meia-noite UTC), nao o do relogio local.
 function todayKey() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  return daily?.day || utcDay();
 }
 
 function stateKey() { return `trackdle_state_${currentMode}`; }
@@ -107,41 +111,70 @@ async function switchMode(mode) {
   await loadDaily();
 }
 
+let loadSeq = 0;
+
 async function loadDaily() {
+  // Se o jogador trocar de modo de novo antes da resposta, so a ultima vale.
+  const seq = ++loadSeq;
   showView('loading');
   document.getElementById('logo-sub').textContent = 'carregando musica do dia...';
 
   try {
     document.getElementById('loading-msg').textContent = 'buscando faixa...';
-    daily = await fetchToday(currentMode);
+    const data = await fetchToday(currentMode);
+    if (seq !== loadSeq) return;
+    daily = { ...data, loadedAt: Date.now() };
     document.getElementById('logo-sub').textContent = 'adivinhe a musica do dia pelo trecho de audio';
     document.getElementById('btn-stats').classList.remove('hidden');
     initGame();
     showView('game');
   } catch (err) {
-    document.getElementById('error-msg').textContent = err.message;
+    if (seq !== loadSeq) return;
+    document.getElementById('error-msg').textContent =
+      err instanceof TypeError ? 'Erro ao conectar com o servidor.' : err.message;
     showView('error');
   }
 }
 
+function retryLoad() {
+  if (modes.length) loadDaily(); else init();
+}
+
+function loadAudio(retry) {
+  audioReady = false;
+  audioFailed = false;
+  document.getElementById('player-error').classList.add('hidden');
+  // O dia vai no endereco para o navegador nao reaproveitar o audio de ontem.
+  const params = new URLSearchParams({ mode: daily.mode, day: daily.day });
+  if (retry) params.set('retry', Date.now());
+  audioEl.src = `/api/preview?${params}`;
+  audioEl.load();
+}
+
+function retryAudio() {
+  loadAudio(true);
+}
+
 function initGame() {
   sugs = []; activeIdx = -1;
-  document.getElementById('cover-img').src = daily.cover;
+  stopAudio();
+  const cover = document.getElementById('cover-img');
+  cover.style.visibility = '';
+  cover.onerror = () => { cover.style.visibility = 'hidden'; };
+  cover.src = daily.cover;
   document.getElementById('history').innerHTML = '';
   document.getElementById('ginput').value = '';
   document.getElementById('modal').classList.add('hidden');
-  audioEl.src = `/api/preview?mode=${encodeURIComponent(currentMode)}`;
-  audioEl.load();
-  audioReady = false;
-  document.getElementById('btn-play').disabled = true;
   audioEl.oncanplaythrough = () => {
     audioReady = true;
-    document.getElementById('btn-play').disabled = false;
   };
   audioEl.onerror = () => {
     audioReady = false;
-    document.getElementById('btn-play').disabled = false;
+    audioFailed = true;
+    stopAudio();
+    document.getElementById('player-error').classList.remove('hidden');
   };
+  loadAudio(false);
 
   const saved = loadState();
   if (saved && saved.guesses.length > 0) {
@@ -250,6 +283,11 @@ function playClip() {
   const btn  = document.getElementById('btn-play');
   const fill = document.getElementById('progress-fill');
 
+  if (audioFailed) {
+    document.getElementById('player-error').classList.remove('hidden');
+    showToast('audio indisponivel');
+    return;
+  }
   if (!audioReady) {
     showToast('carregando audio...');
     return;
@@ -291,6 +329,7 @@ function handleInput(val) {
     showDropdownLoading();
     debounceTimer = setTimeout(() => searchDeezer(val.trim()), 300);
   } else {
+    if (searchController) searchController.abort();
     sugs = [];
     document.getElementById('dropdown').classList.add('hidden');
   }
@@ -302,13 +341,27 @@ function showDropdownLoading() {
   drop.classList.remove('hidden');
 }
 
+function showDropdownError(msg) {
+  sugs = [];
+  const drop = document.getElementById('dropdown');
+  drop.innerHTML = `<div class="sug-error" role="alert">${esc(msg)}</div>`;
+  drop.classList.remove('hidden');
+}
+
 async function searchDeezer(q) {
   if (searchController) searchController.abort();
   searchController = new AbortController();
 
   try {
     const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: searchController.signal });
-    const data = await res.json();
+    const data = await res.json().catch(err => {
+      if (err.name === 'AbortError') throw err;
+      return null;
+    });
+    if (!res.ok || !Array.isArray(data)) {
+      showDropdownError(data?.error || 'Busca indisponivel. Tente novamente em instantes.');
+      return;
+    }
     sugs = data.map(t => ({ title: t.title, artist: t.artist }));
     if (sugs.length) {
       renderDropdown();
@@ -321,8 +374,7 @@ async function searchDeezer(q) {
     }
   } catch (err) {
     if (err.name === 'AbortError') return;
-    sugs = [];
-    document.getElementById('dropdown').classList.add('hidden');
+    showDropdownError('Erro ao conectar com o servidor.');
   }
 }
 
@@ -360,7 +412,12 @@ document.addEventListener('click', e => {
 function commitGuess(idx) {
   if (phase !== 'playing') return;
   const picked  = sugs[idx];
-  const normalize = s => s.toLowerCase().replace(/\s*\(.*?\)\s*/g, '').replace(/\s*feat\.?.*/i, '').trim();
+  // Mesma regra do normalize() do server.js.
+  const normalize = s => s.toLowerCase()
+    .replace(/\s*\(.*?\)\s*/g, '')
+    .replace(/\s+-\s+.*$/, '')
+    .replace(/\s*\b(feat|ft)\b\.?.*$/, '')
+    .trim();
   const correctArtist = normalize(picked.artist) === normalize(daily.artist);
   const correct = normalize(picked.title) === normalize(daily.title) && correctArtist;
   guesses.push({ title: picked.title, artist: picked.artist, correct, correctArtist, skipped: false });
@@ -397,6 +454,7 @@ function skip() {
   if (guesses.length >= MAX_GUESSES) {
     phase = 'lost'; updateCover(); updatePlayer(); saveState(); recordResult();
     document.getElementById('input-area').classList.add('hidden');
+    updateResultButton();
     setTimeout(showModal, 1400);
   } else {
     updateCover(); updatePlayer(); saveState();
@@ -418,10 +476,10 @@ function addGuessRow(g, animate) {
   hist.appendChild(row);
 }
 
-function getTimeUntilMidnight() {
-  const now = new Date();
-  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-  const diff = tomorrow - now;
+// Conta a partir do tempo que o servidor informou, nao do relogio do aparelho.
+function getTimeUntilNextDay() {
+  const diff = daily.nextDayIn * 1000 - (Date.now() - daily.loadedAt);
+  if (!(diff > 0)) return null;
   const h = String(Math.floor(diff / 3600000)).padStart(2, '0');
   const m = String(Math.floor((diff % 3600000) / 60000)).padStart(2, '0');
   const s = String(Math.floor((diff % 60000) / 1000)).padStart(2, '0');
@@ -431,14 +489,24 @@ function getTimeUntilMidnight() {
 function startCountdown() {
   if (countdownInterval) clearInterval(countdownInterval);
   const el = document.getElementById('modal-countdown');
-  const update = () => { el.textContent = `proxima musica em ${getTimeUntilMidnight()}`; };
+  const update = () => {
+    const left = getTimeUntilNextDay();
+    el.textContent = left
+      ? `proxima musica em ${left}`
+      : 'nova musica disponivel! recarregue a pagina';
+  };
   update();
   countdownInterval = setInterval(update, 1000);
 }
 
 function showModal() {
+  // Um setTimeout antigo pode disparar depois de trocar de modo: nao revela a resposta.
+  if (phase === 'playing') return;
   const won = phase === 'won';
-  document.getElementById('modal-cover').src       = daily.cover;
+  const cover = document.getElementById('modal-cover');
+  cover.style.display = '';
+  cover.onerror = () => { cover.style.display = 'none'; };
+  cover.src = daily.cover;
   document.getElementById('modal-title').textContent = won ? 'acertou!' : 'era essa!';
   document.getElementById('modal-title').style.color = won ? '#E8A020' : '#F5F0E8';
   document.getElementById('modal-album').textContent = daily.title;

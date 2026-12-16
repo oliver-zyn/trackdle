@@ -76,7 +76,7 @@
         <div class="error-card">
           <h2>ops!</h2>
           <p id="error-msg">Nao foi possivel carregar a musica do dia.</p>
-          <button class="btn-retry" onclick="loadDaily()">
+          <button class="btn-retry" onclick="retryLoad()">
             tentar novamente
           </button>
         </div>
@@ -134,6 +134,15 @@
           </div>
           <div class="progress-bar">
             <div class="progress-fill" id="progress-fill"></div>
+          </div>
+          <div class="player-error hidden" id="player-error" role="alert">
+            <p>
+              Nao foi possivel carregar o audio do Deezer. Tente novamente em
+              instantes.
+            </p>
+            <button class="btn-audio-retry" onclick="retryAudio()">
+              tentar de novo
+            </button>
           </div>
         </div>
 
