@@ -397,6 +397,7 @@ function skip() {
   if (guesses.length >= MAX_GUESSES) {
     phase = 'lost'; updateCover(); updatePlayer(); saveState(); recordResult();
     document.getElementById('input-area').classList.add('hidden');
+    updateResultButton();
     setTimeout(showModal, 1400);
   } else {
     updateCover(); updatePlayer(); saveState();
