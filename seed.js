@@ -39,7 +39,13 @@ async function fetchPlaylistTracks(playlistId) {
   let url = `https://api.deezer.com/playlist/${playlistId}/tracks?limit=100`;
 
   while (url) {
-    const res = await fetch(url);
+    let res;
+    try {
+      res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    } catch (err) {
+      console.warn(`  [!] Falha ao buscar playlist ${playlistId}: ${err.message}`);
+      break;
+    }
     if (!res.ok) {
       console.warn(`  [!] Falha ao buscar playlist ${playlistId}: ${res.status}`);
       break;
@@ -80,10 +86,24 @@ function extractTracks(rawTracks) {
   return tracks;
 }
 
+// Le o tracks.json atual; devolve null se nao existir ou estiver corrompido.
+function readExisting(filePath) {
+  if (!fs.existsSync(filePath)) return null;
+  try {
+    const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+    const hasTracks = Object.values(data).some(cat => cat?.tracks?.length > 0);
+    return hasTracks ? data : null;
+  } catch {
+    return null;
+  }
+}
+
 async function main() {
   const outPath = path.join(__dirname, 'tracks.json');
-  if (process.argv.includes('--if-missing') && fs.existsSync(outPath)) {
-    return;
+  const existing = readExisting(outPath);
+  if (process.argv.includes('--if-missing')) {
+    if (existing) return;
+    if (fs.existsSync(outPath)) console.warn('tracks.json invalido, gerando de novo.');
   }
 
   console.log('TRACKDLE - Seed de musicas\n');
@@ -130,8 +150,7 @@ async function main() {
     process.exit(1);
   }
 
-  if (fs.existsSync(outPath)) {
-    const existing = JSON.parse(fs.readFileSync(outPath, 'utf-8'));
+  if (existing) {
     for (const [id, cat] of Object.entries(result)) {
       if (cat.tracks.length === 0 && existing[id]?.tracks?.length > 0) {
         console.log(`  [!] Mantendo dados anteriores para "${id}" (${existing[id].tracks.length} musicas)`);
@@ -140,7 +159,10 @@ async function main() {
     }
   }
 
-  fs.writeFileSync(outPath, JSON.stringify(result, null, 2), 'utf-8');
+  // Grava num temporario e renomeia, para nunca deixar um tracks.json pela metade.
+  const tmpPath = `${outPath}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(result, null, 2), 'utf-8');
+  fs.renameSync(tmpPath, outPath);
   console.log(`\nSalvo em ${outPath}`);
 
   console.log('\nResumo:');
