@@ -94,7 +94,11 @@ function secondsUntilNextDay(now = Date.now()) {
 }
 
 function normalize(s) {
-  return (s || '').toLowerCase().replace(/\s*\(.*?\)\s*/g, '').replace(/\s*feat\.?.*/i, '').trim();
+  return (s || '').toLowerCase()
+    .replace(/\s*\(.*?\)\s*/g, '')
+    .replace(/\s+-\s+.*$/, '')
+    .replace(/\s*\b(feat|ft)\b\.?.*$/, '')
+    .trim();
 }
 
 async function deezer(pathAndQuery) {

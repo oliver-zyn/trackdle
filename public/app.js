@@ -401,7 +401,12 @@ document.addEventListener('click', e => {
 function commitGuess(idx) {
   if (phase !== 'playing') return;
   const picked  = sugs[idx];
-  const normalize = s => s.toLowerCase().replace(/\s*\(.*?\)\s*/g, '').replace(/\s*feat\.?.*/i, '').trim();
+  // Mesma regra do normalize() do server.js.
+  const normalize = s => s.toLowerCase()
+    .replace(/\s*\(.*?\)\s*/g, '')
+    .replace(/\s+-\s+.*$/, '')
+    .replace(/\s*\b(feat|ft)\b\.?.*$/, '')
+    .trim();
   const correctArtist = normalize(picked.artist) === normalize(daily.artist);
   const correct = normalize(picked.title) === normalize(daily.title) && correctArtist;
   guesses.push({ title: picked.title, artist: picked.artist, correct, correctArtist, skipped: false });
