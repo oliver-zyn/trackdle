@@ -170,6 +170,33 @@ setInterval(() => {
 }, 3600000);
 
 const audioCache = new Map();
+const DAY_MS = 86400000;
+
+// O front manda o dia que carregou. Se o pedido chegar depois da virada, o audio
+// continua sendo o da musica que ele esta tentando adivinhar (so hoje ou ontem).
+function resolveDay(param, now) {
+  const yesterday = now - DAY_MS;
+  if (param === utcDay(yesterday)) return { day: utcDay(yesterday), ts: yesterday };
+  return { day: utcDay(now), ts: now };
+}
+
+// Responde pedidos com Range (o Safari exige para tocar audio).
+function sendAudio(req, res, buffer, maxAge) {
+  res.setHeader('Content-Type', 'audio/mpeg');
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Cache-Control', `public, max-age=${maxAge}`);
+  const ranges = req.headers.range ? req.range(buffer.length) : null;
+  if (ranges === -1) {
+    res.setHeader('Content-Range', `bytes */${buffer.length}`);
+    return res.status(416).end();
+  }
+  if (Array.isArray(ranges) && ranges.type === 'bytes' && ranges.length === 1) {
+    const { start, end } = ranges[0];
+    res.setHeader('Content-Range', `bytes ${start}-${end}/${buffer.length}`);
+    return res.status(206).end(buffer.subarray(start, end + 1));
+  }
+  res.send(buffer);
+}
 
 app.get('/api/preview', route(async (req, res) => {
   const mode = req.query.mode || 'popular';
@@ -179,31 +206,32 @@ app.get('/api/preview', route(async (req, res) => {
   }
 
   const now = Date.now();
-  const today = utcDay(now);
-  const audioCacheKey = `${today}:${mode}`;
-  // O endereco e o mesmo todo dia: o navegador so pode guardar o audio ate a virada.
-  const sendAudio = buffer => {
-    res.setHeader('Content-Type', 'audio/mpeg');
-    res.setHeader('Cache-Control', `public, max-age=${secondsUntilNextDay(now)}`);
-    res.send(buffer);
-  };
+  const { day, ts } = resolveDay(req.query.day, now);
+  const audioCacheKey = `${day}:${mode}`;
+  // Sem o dia no endereco, o navegador so pode guardar o audio ate a virada.
+  const maxAge = day === utcDay(now) ? secondsUntilNextDay(now) : 3600;
 
-  if (audioCache.has(audioCacheKey)) return sendAudio(audioCache.get(audioCacheKey));
+  if (audioCache.has(audioCacheKey)) return sendAudio(req, res, audioCache.get(audioCacheKey), maxAge);
 
-  const track = category.tracks[dayIdx(category.tracks.length, now)];
+  const track = category.tracks[dayIdx(category.tracks.length, ts)];
   const fresh = await freshPreview(track);
   if (!fresh.preview) return res.status(502).json({ error: AUDIO_ERROR });
 
   try {
     const audioRes = await fetch(fresh.preview, { signal: AbortSignal.timeout(AUDIO_TIMEOUT_MS) });
     if (!audioRes.ok) throw new Error(`HTTP ${audioRes.status}`);
+    const type = audioRes.headers.get('content-type') || '';
     const buffer = Buffer.from(await audioRes.arrayBuffer());
+    if (!type.startsWith('audio/') || buffer.length === 0) {
+      throw new Error(`resposta invalida (${type || 'sem tipo'}, ${buffer.length} bytes)`);
+    }
 
+    const keep = [utcDay(now), utcDay(now - DAY_MS)];
     for (const [key] of audioCache) {
-      if (!key.startsWith(today)) audioCache.delete(key);
+      if (!keep.some(d => key.startsWith(d))) audioCache.delete(key);
     }
     audioCache.set(audioCacheKey, buffer);
-    sendAudio(buffer);
+    sendAudio(req, res, buffer, maxAge);
   } catch (err) {
     console.warn(`Deezer: audio do modo "${mode}" falhou (${err.message})`);
     // O link pode ter expirado: a proxima tentativa pede um novo ao Deezer.
