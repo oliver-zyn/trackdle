@@ -329,6 +329,7 @@ function handleInput(val) {
     showDropdownLoading();
     debounceTimer = setTimeout(() => searchDeezer(val.trim()), 300);
   } else {
+    if (searchController) searchController.abort();
     sugs = [];
     document.getElementById('dropdown').classList.add('hidden');
   }
@@ -353,7 +354,10 @@ async function searchDeezer(q) {
 
   try {
     const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: searchController.signal });
-    const data = await res.json().catch(() => null);
+    const data = await res.json().catch(err => {
+      if (err.name === 'AbortError') throw err;
+      return null;
+    });
     if (!res.ok || !Array.isArray(data)) {
       showDropdownError(data?.error || 'Busca indisponivel. Tente novamente em instantes.');
       return;
