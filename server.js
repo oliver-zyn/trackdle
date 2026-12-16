@@ -240,7 +240,7 @@ app.get('/api/preview', route(async (req, res) => {
   }
 }));
 
-app.get('/api/today', route(async (req, res) => {
+app.get('/api/today', (req, res) => {
   const mode = req.query.mode || 'popular';
   const category = getCategory(mode);
 
@@ -251,18 +251,20 @@ app.get('/api/today', route(async (req, res) => {
   const now = Date.now();
   const idx = dayIdx(category.tracks.length, now);
   const track = category.tracks[idx];
-  const fresh = await freshPreview(track);
+  // Nao espera o Deezer: a capa do seed serve, e o audio vem do /api/preview.
+  const cached = previewCache.get(previewKey(track, now));
 
   res.json({
     title: track.title,
     artist: track.artist,
     album: track.album,
-    cover: fresh.cover,
+    cover: cached?.cover || track.cover,
     mode: mode,
     day: utcDay(now),
+    nextDayIn: secondsUntilNextDay(now),
     dayNumber: idx + 1,
   });
-}));
+});
 
 const searchCache = new Map();
 const SEARCH_CACHE_TTL = 600000;
