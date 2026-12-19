@@ -28,6 +28,8 @@ env:
 
 jobs:
   build:
+    # O workflow_dispatch deixa escolher a branch: so a master vai para producao.
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -63,6 +65,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     environment: producao
+    permissions: {} # so usa o SSH, nao o GITHUB_TOKEN
     steps:
       - name: deploy por ssh
         env:
