@@ -336,9 +336,13 @@ const server = app.listen(PORT, () => {
   console.log(`Trackdle rodando em http://localhost:${PORT}`);
 });
 
-// No container o node e o PID 1 e ignora o SIGTERM sem handler: o docker stop
-// esperaria 10 s e mataria o processo. Termina as respostas em andamento e sai.
-process.on('SIGTERM', () => {
-  console.log('SIGTERM recebido, encerrando.');
+// No container o node e o PID 1 e ignora SIGTERM e SIGINT sem handler: o docker
+// stop esperaria 10 s e mataria o processo. Espera as respostas em andamento por
+// ate 5 s (o audio do Deezer pode levar 15 s) e sai.
+function shutdown(signal) {
+  console.log(`${signal} recebido, encerrando.`);
   server.close(() => process.exit(0));
-});
+  setTimeout(() => process.exit(0), 5000).unref();
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
