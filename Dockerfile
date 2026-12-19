@@ -1,0 +1,25 @@
+# Imagem de producao do Trackdle. O tracks.json fica fora da imagem, no volume
+# /data: sem ele, a subida roda o seed (precisa do Deezer) e grava o arquivo la.
+FROM node:24-alpine
+
+ENV NODE_ENV=production \
+    TRACKS_FILE=/data/tracks.json
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+
+COPY server.js seed.js ./
+COPY public ./public
+
+# O codigo fica do root (so leitura para o app); o /data e do usuario node (uid
+# 1000), o mesmo dono que a pasta do volume precisa ter no servidor.
+RUN mkdir /data && chown node:node /data
+USER node
+
+EXPOSE 3000
+
+# Com o tracks.json valido, o seed sai na hora, sem rede e sem gravar nada. O
+# exec deixa o node como PID 1, para ele receber o SIGTERM do docker stop.
+CMD ["sh", "-c", "node seed.js --if-missing && exec node server.js"]
