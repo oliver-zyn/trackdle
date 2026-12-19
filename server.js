@@ -327,6 +327,13 @@ app.post('/api/reload', (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Trackdle rodando em http://localhost:${PORT}`);
+});
+
+// No container o node e o PID 1 e ignora o SIGTERM sem handler: o docker stop
+// esperaria 10 s e mataria o processo. Termina as respostas em andamento e sai.
+process.on('SIGTERM', () => {
+  console.log('SIGTERM recebido, encerrando.');
+  server.close(() => process.exit(0));
 });
