@@ -109,6 +109,16 @@ async function main() {
     if (fs.existsSync(outPath)) console.warn(`${outPath} invalido, gerando de novo.`);
   }
 
+  // Confere antes de ir ao Deezer, para falhar logo e com uma mensagem clara.
+  const outDir = path.dirname(outPath);
+  try {
+    fs.accessSync(outDir, fs.constants.W_OK);
+  } catch (err) {
+    console.error(`Nao foi possivel gravar ${outPath} (${err.code}). Confira se a pasta ${outDir} existe ` +
+      'e se o usuario do app pode escrever nela (na imagem Docker, o dono precisa ser o uid 1000).');
+    process.exit(1);
+  }
+
   console.log('TRACKDLE - Seed de musicas\n');
 
   const result = {};
