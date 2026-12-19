@@ -99,11 +99,14 @@ function readExisting(filePath) {
 }
 
 async function main() {
-  const outPath = path.join(__dirname, 'tracks.json');
+  // Mesmo padrao do server.js: no container, aponta para o volume (/data/tracks.json).
+  const outPath = process.env.TRACKS_FILE
+    ? path.resolve(process.env.TRACKS_FILE)
+    : path.join(__dirname, 'tracks.json');
   const existing = readExisting(outPath);
   if (process.argv.includes('--if-missing')) {
     if (existing) return;
-    if (fs.existsSync(outPath)) console.warn('tracks.json invalido, gerando de novo.');
+    if (fs.existsSync(outPath)) console.warn(`${outPath} invalido, gerando de novo.`);
   }
 
   console.log('TRACKDLE - Seed de musicas\n');
