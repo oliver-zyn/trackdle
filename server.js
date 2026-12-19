@@ -59,17 +59,22 @@ setInterval(() => {
 
 let tracksData = {};
 
+// Lanca erro em vez de sair: no /api/reload, um arquivo ausente nao derruba o servidor.
 function loadTracks() {
   if (!fs.existsSync(TRACKS_FILE)) {
-    console.error(`${TRACKS_FILE} nao encontrado. Rode "npm run seed" primeiro.`);
-    process.exit(1);
+    throw new Error(`${TRACKS_FILE} nao encontrado. Rode "npm run seed" primeiro.`);
   }
   tracksData = JSON.parse(fs.readFileSync(TRACKS_FILE, 'utf-8'));
   const modes = Object.keys(tracksData);
   console.log(`Musicas carregadas: ${modes.map(m => `${m}(${tracksData[m].tracks.length})`).join(', ')}`);
 }
 
-loadTracks();
+try {
+  loadTracks();
+} catch (err) {
+  console.error(`Nao foi possivel carregar as musicas: ${err.message}`);
+  process.exit(1);
+}
 
 // Aceita so modos do proprio tracks.json (nada de "__proto__" ou "constructor").
 function getCategory(mode) {
