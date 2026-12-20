@@ -5,4 +5,5 @@
 !package-lock.json
 !server.js
 !seed.js
+!calendar.js
 !public/

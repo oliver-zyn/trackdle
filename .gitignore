@@ -2,4 +2,6 @@ node_modules/
 tracks.json
 .env
 tracks.json.tmp
+calendar.json
+calendar.json.*
 data/

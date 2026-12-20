@@ -11,7 +11,8 @@ Jogo diário para quem gosta de música: ouça um trecho e descubra a música do
 - A cada erro ou pulo, o trecho fica mais longo (1, 2, 5, 10 e 16 segundos) e a capa do álbum fica menos borrada.
 - Cores das tentativas: verde é acerto, amarelo é artista certo com a música errada, vermelho é erro e cinza é pulo.
 - No fim, compartilhe o resultado em emojis e acompanhe as estatísticas (vitórias, sequência e distribuição de tentativas).
-- A música muda à meia-noite UTC (21h no horário de Brasília).
+- A música muda à meia-noite no horário de Brasília. Antes de 12/01/2027 (a data de virada do calendário), mudava à meia-noite UTC, 21h em Brasília.
+- O mesmo artista não volta antes de 7 dias (vale também para o convidado do título, como em "feat."), e uma música só repete depois de passar por todas as outras do modo.
 
 ## Stack
 
@@ -30,7 +31,13 @@ npm install
 npm start
 ```
 
-Abra http://localhost:3000. Na primeira vez, o `npm start` roda o seed (`seed.js`), que busca as músicas nas playlists do Deezer e grava o `tracks.json` (leva uns 10 segundos). Para atualizar a lista depois, rode `npm run seed`. A música do dia sai da posição na lista, então um seed novo pode trocar a música no meio do dia.
+Abra http://localhost:3000. Na primeira vez, o `npm start` roda o seed (`seed.js`), que busca as músicas nas playlists do Deezer e grava o `tracks.json` (leva uns 10 segundos). Para atualizar a lista depois, rode `npm run seed`.
+
+A música de cada dia fica no `calendar.json`, que o servidor cria e completa na mesma pasta do `tracks.json` (`calendar.js`). A partir da data de virada, o servidor sorteia blocos de 7 dias e mantém sempre de 7 a 13 dias sorteados à frente. Cada volta pelo catálogo de um modo passa por todas as músicas, sem repetir artista em 7 dias. Um seed novo, um reload ou um restart não mudam os dias já sorteados. O seed novo vale a partir do próximo bloco: a música nova entra na volta em andamento, e a que saiu da lista não é mais sorteada, mas continua nos dias já gravados com os dados dela. Se não der para respeitar os 7 dias (um artista com músicas demais no modo, ou poucas músicas sobrando no fim de uma volta depois de um seed novo), o servidor usa a ordem menos ruim e avisa no log. Para trocar a música de um dia já sorteado, pare o servidor, edite o `calendar.json` e suba de novo: o reload relê o `tracks.json`, não o calendário. Para conferir as regras contra um `tracks.json`, simulando dois anos de jogo:
+
+```bash
+npm run conferir -- --tracks tracks.json
+```
 
 Variáveis de ambiente (todas opcionais):
 
@@ -40,16 +47,18 @@ Variáveis de ambiente (todas opcionais):
 | `TRUST_PROXY` | Quantos proxies ficam na frente do app. Use `1` em hospedagens como Render e Railway, para o limite de buscas valer por jogador. |
 | `RELOAD_SECRET` | Libera o `POST /api/reload` (header `x-reload-secret`), que relê o `tracks.json` sem reiniciar o servidor. |
 | `TRACKS_FILE` | Caminho do `tracks.json`, lido pelo servidor e gravado pelo seed (padrão `tracks.json` na raiz do projeto). Na imagem Docker, `/data/tracks.json`. |
+| `CALENDAR_FILE` | Caminho do `calendar.json` (padrão: na mesma pasta do `tracks.json`). |
+| `CALENDAR_START` | Data em que começam o calendário embaralhado e a virada à meia-noite de Brasília (padrão `2027-01-12`). Só vale quando o `calendar.json` é criado; depois, vale a data gravada nele. No primeiro deploy depois dessa data, use uma data futura, senão a música do dia em andamento muda. |
 
 Se o Deezer não responder, o jogo continua aberto e avisa no player e na busca; o botão "tentar de novo" recarrega o áudio.
 
 ## Deploy
 
-Não há banco de dados: as músicas ficam no `tracks.json`, e o áudio do dia, os links de preview e as buscas ficam em cache na memória. Guarde o `tracks.json` de produção: um arquivo novo pode trocar a música do dia.
+Não há banco de dados: as músicas ficam no `tracks.json`, a música de cada dia no `calendar.json`, e o áudio do dia, os links de preview e as buscas ficam em cache na memória. Guarde os dois arquivos de produção no backup: sem o `calendar.json`, os próximos dias seriam sorteados de novo. Se voltar para uma versão sem calendário antes da data de virada, renomeie o `calendar.json` antes de subir esta versão de novo: ele guarda os dias antigos com a lista da época e a data de virada gravada.
 
 ### Docker
 
-O `Dockerfile` usa o Node 24 (Alpine), instala só as dependências de produção e roda sem root, com o usuário `node` (uid 1000). O `tracks.json` não entra na imagem: fica no volume `/data`.
+O `Dockerfile` usa o Node 24 (Alpine), instala só as dependências de produção e roda sem root, com o usuário `node` (uid 1000). O `tracks.json` e o `calendar.json` não entram na imagem: ficam no volume `/data`.
 
 ```bash
 docker build -t trackdle .
@@ -57,8 +66,8 @@ mkdir -p data && sudo chown 1000:1000 data   # se tiver, copie o tracks.json par
 docker run -p 3000:3000 -v "$PWD/data:/data" -e TRUST_PROXY=1 trackdle
 ```
 
-- **Volume:** monte uma pasta em `/data`, e não o arquivo, com dono uid 1000. O seed grava num temporário na mesma pasta e depois renomeia.
-- **Subida:** com o `tracks.json` na pasta, o servidor sobe direto, sem internet e sem rodar o seed (a pasta pode ser só de leitura). Sem o arquivo, o seed gera o `tracks.json` (precisa do Deezer) e depois o servidor sobe. Se faltar o arquivo e a pasta não aceitar escrita, o container sai com erro.
+- **Volume:** monte uma pasta em `/data`, e não o arquivo, com dono uid 1000 e com escrita. O seed e o servidor gravam num temporário na mesma pasta e depois renomeiam.
+- **Subida:** com o `tracks.json` na pasta, o servidor sobe direto, sem internet e sem rodar o seed. Sem o arquivo, o seed gera o `tracks.json` (precisa do Deezer) e depois o servidor sobe. Em seguida, o servidor cria ou completa o `calendar.json`; se a pasta não aceitar escrita, o container sai com erro.
 - **Variáveis:** as da tabela acima. A imagem já define `NODE_ENV=production` e `TRACKS_FILE=/data/tracks.json`. Atrás de um proxy reverso, use `TRUST_PROXY=1`.
 - **Saúde:** `GET /api/modes` responde 200 quando o app está pronto.
 
@@ -72,7 +81,7 @@ Também roda em qualquer hospedagem de Node com acesso à internet, como Render 
 - start: `npm start`
 - variável: `TRUST_PROXY=1`
 
-Sem disco persistente, rode o seed no build, e não só na subida: assim o `tracks.json` fica na imagem publicada e a lista não muda a cada reinício (o que trocaria a música do dia).
+Use um disco persistente para o `tracks.json` e o `calendar.json` (`TRACKS_FILE` e `CALENDAR_FILE`). Sem ele, o calendário seria criado de novo a cada reinício, e a música dos próximos dias poderia mudar. Se não houver disco, rode pelo menos o seed no build, e não só na subida, para a lista não mudar a cada reinício.
 
 ## Status
 
