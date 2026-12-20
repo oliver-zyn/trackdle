@@ -443,6 +443,8 @@ function resetSearch() {
   sugs = []; activeIdx = -1;
   searchQuery = ''; searchState = 'idle'; searchError = '';
   hideDropdown();
+  // Escondida nao basta: sem limpar, o HTML guarda os itens da busca anterior (ex.: outro modo).
+  document.getElementById('dropdown').innerHTML = '';
 }
 
 function handleInput(val) {
