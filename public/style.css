@@ -536,6 +536,22 @@ body {
   color: var(--red);
   text-align: center;
 }
+.sug-retry {
+  display: block;
+  margin: 8px auto 0;
+  padding: 10px 14px;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  cursor: pointer;
+  transition: border-color 0.2s;
+}
+.sug-retry:hover {
+  border-color: var(--amber);
+}
 .input-row {
   display: flex;
   align-items: center;

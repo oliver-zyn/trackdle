@@ -156,7 +156,7 @@ function retryAudio() {
 }
 
 function initGame() {
-  sugs = []; activeIdx = -1;
+  resetSearch();
   stopAudio();
   const cover = document.getElementById('cover-img');
   cover.style.visibility = '';
@@ -318,8 +318,17 @@ function stopAudio() {
   fill.style.transition = 'width .4s'; fill.style.width = '0%';
 }
 
+const SEARCH_MIN_CHARS = 2;
+const SEARCH_MAX_RESULTS = 5;
+const SEARCH_ERRORS = {
+  down: 'busca indisponível: o deezer não respondeu.',
+  busy: 'muitas buscas seguidas. espere um pouco.',
+  offline: 'sem conexão com o servidor.',
+};
 let debounceTimer = null;
 let searchController = null;
+// A lista vale so para o texto em searchQuery. searchState: idle, loading, results, empty ou error.
+let searchQuery = '', searchState = 'idle', searchError = '', searchSeq = 0;
 
 // Mesma regra do normalize() do server.js: mudou um, mude o outro.
 function normalize(s) {
@@ -340,61 +349,79 @@ function alreadyTried(track) {
   return guesses.some(g => !g.skipped && trackKey(g.title, g.artist) === key);
 }
 
+function searchKey(val) {
+  return String(val || '').trim().toLowerCase();
+}
+
+function currentSearchKey() {
+  return searchKey(document.getElementById('ginput').value);
+}
+
+// Esquece a lista e descarta as respostas que ainda vao chegar.
+function resetSearch() {
+  if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
+  if (searchController) { searchController.abort(); searchController = null; }
+  searchSeq++;
+  sugs = []; activeIdx = -1;
+  searchQuery = ''; searchState = 'idle'; searchError = '';
+  hideDropdown();
+}
+
 function handleInput(val) {
-  activeIdx = -1;
-  if (debounceTimer) clearTimeout(debounceTimer);
-
-  if (val.trim().length >= 2) {
-    showDropdownLoading();
-    debounceTimer = setTimeout(() => searchDeezer(val.trim()), 300);
-  } else {
-    if (searchController) searchController.abort();
-    sugs = [];
-    document.getElementById('dropdown').classList.add('hidden');
-  }
+  const key = searchKey(val);
+  // So mudou espaco ou maiuscula: a lista atual continua valendo.
+  if (searchState !== 'idle' && key === searchQuery) { showDropdown(); return; }
+  resetSearch();
+  if (key.length < SEARCH_MIN_CHARS) return;
+  searchQuery = key;
+  searchState = 'loading';
+  renderDropdown();
+  const seq = searchSeq;
+  debounceTimer = setTimeout(() => searchDeezer(key, seq), 300);
 }
 
-function showDropdownLoading() {
-  const drop = document.getElementById('dropdown');
-  drop.innerHTML = '<div class="sug-loading">buscando...</div>';
-  drop.classList.remove('hidden');
+function retrySearch() {
+  const key = currentSearchKey();
+  resetSearch();
+  if (key.length < SEARCH_MIN_CHARS) return;
+  searchQuery = key;
+  searchState = 'loading';
+  renderDropdown();
+  searchDeezer(key, searchSeq);
+  document.getElementById('ginput').focus();
 }
 
-function showDropdownError(msg) {
-  sugs = [];
-  const drop = document.getElementById('dropdown');
-  drop.innerHTML = `<div class="sug-error" role="alert">${esc(msg)}</div>`;
-  drop.classList.remove('hidden');
-}
-
-async function searchDeezer(q) {
+async function searchDeezer(q, seq) {
   if (searchController) searchController.abort();
-  searchController = new AbortController();
+  const controller = new AbortController();
+  searchController = controller;
+  let data = null, error = '';
 
   try {
-    const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: searchController.signal });
-    const data = await res.json().catch(err => {
-      if (err.name === 'AbortError') throw err;
-      return null;
-    });
-    if (!res.ok || !Array.isArray(data)) {
-      showDropdownError(data?.error || 'Busca indisponivel. Tente novamente em instantes.');
-      return;
-    }
-    sugs = data.map(t => ({ title: t.title, artist: t.artist }));
-    if (sugs.length) {
-      renderDropdown();
-      document.getElementById('dropdown').classList.remove('hidden');
-    } else {
-      const drop = document.getElementById('dropdown');
-      drop.innerHTML = '<div class="sug-loading">nenhum resultado</div>';
-      drop.classList.remove('hidden');
-      setTimeout(() => drop.classList.add('hidden'), 1500);
-    }
+    const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: controller.signal });
+    data = await res.json().catch(() => null);
+    if (res.status === 429) error = SEARCH_ERRORS.busy;
+    else if (!res.ok || !Array.isArray(data)) error = SEARCH_ERRORS.down;
   } catch (err) {
     if (err.name === 'AbortError') return;
-    showDropdownError('Erro ao conectar com o servidor.');
+    error = SEARCH_ERRORS.offline;
   }
+
+  if (searchController === controller) searchController = null;
+  // Resposta fora de ordem ou de um texto que o jogador ja mudou: descarta.
+  if (seq !== searchSeq || q !== currentSearchKey()) return;
+  activeIdx = -1;
+  if (error) {
+    sugs = [];
+    searchState = 'error';
+    searchError = error;
+  } else {
+    sugs = data.slice(0, SEARCH_MAX_RESULTS)
+      .map(t => ({ title: String(t?.title || ''), artist: String(t?.artist || '') }))
+      .filter(t => t.title);
+    searchState = sugs.length ? 'results' : 'empty';
+  }
+  renderDropdown();
 }
 
 function esc(s) {
@@ -405,27 +432,64 @@ function esc(s) {
 
 function renderDropdown() {
   const drop = document.getElementById('dropdown');
-  drop.innerHTML = '';
-  sugs.forEach((s, i) => {
-    const d = document.createElement('div');
-    d.className = 'sug-item' + (i === activeIdx ? ' active' : '');
-    d.innerHTML = `<span class="sug-album">${esc(s.title)}</span><span class="sug-artist">\u2014 ${esc(s.artist)}</span>`;
-    d.onclick = () => commitGuess(i);
-    drop.appendChild(d);
-  });
+  if (searchState === 'idle') { hideDropdown(); return; }
+  if (searchState === 'loading') {
+    drop.innerHTML = '<div class="sug-loading" role="status">buscando...</div>';
+  } else if (searchState === 'empty') {
+    // Fica na tela ate o jogador mudar o texto.
+    drop.innerHTML = '<div class="sug-loading" role="status">nada com esse nome. tente o artista ou parte do título.</div>';
+  } else if (searchState === 'error') {
+    drop.innerHTML = `<div class="sug-error" role="alert">${esc(searchError)}` +
+      '<button type="button" class="sug-retry" onclick="retrySearch()">tentar de novo</button></div>';
+  } else {
+    drop.innerHTML = '';
+    sugs.forEach((s, i) => {
+      const d = document.createElement('div');
+      d.className = 'sug-item' + (i === activeIdx ? ' active' : '');
+      d.innerHTML = `<span class="sug-album">${esc(s.title)}</span><span class="sug-artist">\u2014 ${esc(s.artist)}</span>`;
+      d.onclick = () => pickSuggestion(i);
+      drop.appendChild(d);
+    });
+  }
+  showDropdown();
+}
+
+function showDropdown() {
+  if (searchState === 'idle') return;
+  document.getElementById('dropdown').classList.remove('hidden');
+}
+
+function hideDropdown() {
+  document.getElementById('dropdown').classList.add('hidden');
+}
+
+// Clique ou Enter: so vale para a lista do texto que esta no campo agora.
+function pickSuggestion(idx) {
+  if (searchState !== 'results' || searchQuery !== currentSearchKey()) return;
+  commitGuess(idx);
 }
 
 function handleKey(e) {
-  if      (e.key === 'ArrowDown' && sugs.length) { e.preventDefault(); activeIdx = Math.min(activeIdx+1, sugs.length-1); renderDropdown(); }
-  else if (e.key === 'ArrowUp')                  { e.preventDefault(); activeIdx = Math.max(activeIdx-1, -1); renderDropdown(); }
-  else if (e.key === 'Enter' && activeIdx >= 0)  { e.preventDefault(); commitGuess(activeIdx); }
-  else if (e.key === 'Escape')                   { document.getElementById('dropdown').classList.add('hidden'); }
+  if (e.isComposing) return;
+  const current = searchState === 'results' && searchQuery === currentSearchKey();
+  const open = !document.getElementById('dropdown').classList.contains('hidden');
+  if (e.key === 'ArrowDown' && current) {
+    e.preventDefault(); activeIdx = Math.min(activeIdx+1, sugs.length-1); renderDropdown();
+  } else if (e.key === 'ArrowUp' && current) {
+    e.preventDefault(); activeIdx = Math.max(activeIdx-1, -1); renderDropdown();
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    // Carregando, erro, lista fechada ou de outro texto: nao envia nada.
+    if (!current || !open) return;
+    pickSuggestion(activeIdx >= 0 ? activeIdx : 0);
+  } else if (e.key === 'Escape') {
+    hideDropdown();
+  }
 }
 
 document.addEventListener('click', e => {
-  if (!e.target.closest('.input-wrap')) {
-    document.getElementById('dropdown')?.classList.add('hidden');
-  }
+  // composedPath: o botao clicado pode ja ter saido da pagina (ex.: "tentar de novo").
+  if (!e.composedPath().some(el => el.classList?.contains('input-wrap'))) hideDropdown();
 });
 
 function commitGuess(idx) {
@@ -439,7 +503,7 @@ function commitGuess(idx) {
   guesses.push({ title: picked.title, artist: picked.artist, correct, correctArtist, skipped: false });
 
   document.getElementById('ginput').value = '';
-  sugs = []; document.getElementById('dropdown').classList.add('hidden');
+  resetSearch();
   stopAudio(); renderPips(true); addGuessRow(guesses[guesses.length-1], true); updateAttLeft();
 
   if (correct) {
