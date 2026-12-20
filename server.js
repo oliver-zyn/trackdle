@@ -331,7 +331,7 @@ app.get('/api/search', rateLimit(60), route(async (req, res) => {
 
     res.json(results);
   } catch (err) {
-    console.warn(`Deezer: busca "${q}" falhou (${err.message})`);
+    console.warn(`Deezer: busca ${JSON.stringify(q)} falhou (${err.message})`);
     res.status(502).json({ error: SEARCH_ERROR });
   }
 }));
