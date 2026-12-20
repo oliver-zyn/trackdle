@@ -56,7 +56,8 @@ function saveStats(stats) {
 // Dia anterior a "YYYY-MM-DD" (dia do servidor), contado em UTC puro, sem o fuso do aparelho.
 function prevDay(day) {
   const [y, m, d] = String(day).split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+  const time = Date.UTC(y, m - 1, d - 1);
+  return Number.isNaN(time) ? '' : new Date(time).toISOString().slice(0, 10);
 }
 
 // Campos novos nas estatisticas (as chaves continuam as mesmas):
