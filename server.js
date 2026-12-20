@@ -59,23 +59,14 @@ try {
   process.exit(1);
 }
 
-const { app, syncCalendar, pruneRateLimits, prunePreviewCache } = createApp({
+// O createApp tambem liga a manutencao de tempos em tempos (calendario e caches).
+const { app } = createApp({
   tracks,
   loadTracks,
   calendar,
   reloadSecret: RELOAD_SECRET,
   trustProxy: TRUST_PROXY,
 });
-
-setInterval(pruneRateLimits, 120000);
-setInterval(() => {
-  try {
-    syncCalendar();
-  } catch (err) {
-    console.error(`calendário: falha ao completar (${err.message}).`);
-  }
-}, 3600000);
-setInterval(prunePreviewCache, 3600000);
 
 const server = app.listen(PORT, () => {
   console.log(`Trackdle rodando em http://localhost:${PORT}`);

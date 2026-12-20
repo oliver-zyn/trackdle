@@ -247,13 +247,18 @@ test('/api/search: 60 por minuto por IP, depois 429', async t => {
 test('/api/reload: exige o segredo, relê a lista e responde 500 se falhar', async t => {
   const reloaded = { ...inventedTracks(), gama: { name: 'Modo Gama', description: 'nova', tracks: inventedTracks().beta.tracks } };
   let next = reloaded;
-  const { post, get } = await startApp(t, {
+  const deezer = fakeDeezer();
+  const { post, get, calendar } = await startApp(t, {
+    deezer,
     reloadSecret: 'segredo-de-teste',
     loadTracks: () => {
       if (next instanceof Error) throw next;
       return next;
     },
   });
+  // Audio de hoje guardado antes do reload (link novo do Deezer e o mp3).
+  await (await get('/api/preview?mode=alfa')).arrayBuffer();
+  assert.equal(deezer.calls.length, 2);
   for (const headers of [{}, { 'x-reload-secret': 'errado' }, { 'x-reload-secret': '' }]) {
     const res = await post('/api/reload', headers);
     assert.equal(res.status, 403);
@@ -264,6 +269,17 @@ test('/api/reload: exige o segredo, relê a lista e responde 500 se falhar', asy
   assert.deepEqual(await res.json(), { ok: true });
   assert.deepEqual((await (await get('/api/modes')).json()).map(m => m.id), ['alfa', 'beta', 'gama']);
   assert.equal((await get('/api/today?mode=gama')).status, 200);
+  // O reload grava o modo novo no calendario (sem cair na regra antiga) e o
+  // /api/preview usa a lista nova.
+  const gama = calendar.entry('gama', '2030-02-20', []);
+  assert.ok(gama, 'reload sem o modo novo no calendário');
+  res = await get('/api/preview?mode=gama');
+  assert.equal(res.status, 200);
+  assert.deepEqual(await audioOf(res), fakeAudio(gama.deezerId));
+  // O audio e o link guardados antes do reload foram descartados: pede os dois de novo.
+  const calls = deezer.calls.length;
+  await (await get('/api/preview?mode=alfa')).arrayBuffer();
+  assert.equal(deezer.calls.length, calls + 2);
 
   next = new Error('tracks.json não encontrado. rode "npm run seed" primeiro.');
   res = await post('/api/reload', { 'x-reload-secret': 'segredo-de-teste' });
@@ -271,6 +287,40 @@ test('/api/reload: exige o segredo, relê a lista e responde 500 se falhar', asy
   assert.deepEqual(await res.json(), { error: 'tracks.json não encontrado. rode "npm run seed" primeiro.' });
   // A lista anterior continua no ar.
   assert.equal((await get('/api/today?mode=gama')).status, 200);
+});
+
+test('manutenção de hora em hora: completa o calendário com a lista do último reload', async t => {
+  const reloaded = { ...inventedTracks(), gama: { name: 'Modo Gama', description: 'nova', tracks: inventedTracks().beta.tracks } };
+  const { post, get, clock, calendar, timers } = await startApp(t, { reloadSecret: 'segredo-de-teste', loadTracks: () => reloaded });
+  // Limite da busca a cada 2 min; calendario e links do Deezer a cada hora.
+  assert.deepEqual(timers.map(x => x.ms), [120000, 3600000, 3600000]);
+  assert.equal((await post('/api/reload', { 'x-reload-secret': 'segredo-de-teste' })).status, 200);
+
+  // Depois da virada (2030-03-12) ainda sem sorteio: sem a manutencao, a musica
+  // do dia ficaria indisponivel.
+  clock.now = at('2030-03-20T15:00:00Z');
+  assert.equal((await get('/api/today?mode=gama')).status, 503);
+  for (const { fn } of timers) fn();
+  for (const mode of ['alfa', 'beta', 'gama']) {
+    assert.equal((await get(`/api/today?mode=${mode}`)).status, 200, mode);
+    assert.ok(calendar.entry(mode, '2030-03-27', []), `${mode} sem os 7 dias à frente`);
+  }
+
+  // Um erro no sorteio vai para o log e nao derruba o processo.
+  const sync = calendar.sync;
+  const original = console.error;
+  const logged = [];
+  calendar.sync = () => {
+    throw new Error('falha simulada no sorteio');
+  };
+  console.error = msg => logged.push(msg);
+  try {
+    for (const { fn } of timers) fn();
+  } finally {
+    console.error = original;
+    calendar.sync = sync;
+  }
+  assert.deepEqual(logged, ['calendário: falha ao completar (falha simulada no sorteio).']);
 });
 
 test('/api/reload: sem RELOAD_SECRET configurado, sempre 403', async t => {

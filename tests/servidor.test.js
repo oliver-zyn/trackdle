@@ -71,6 +71,9 @@ test('server.js: sobe com a lista e o calendário da pasta, e liga o app ao ambi
 
   assert.match(server.output(), /Musicas carregadas: alfa\(123\), beta\(50\)/);
   assert.ok(fs.existsSync(path.join(dir, 'calendar.json')), 'calendar.json na pasta do TRACKS_FILE');
+  // A virada gravada e a do CALENDAR_START do ambiente, nao a padrao.
+  const saved = JSON.parse(fs.readFileSync(path.join(dir, 'calendar.json'), 'utf-8'));
+  assert.equal(saved.start, baseEnv(dir, port).CALENDAR_START);
   assert.equal((await realFetch(`${base}/api/modes`)).status, 200);
   const today = await (await realFetch(`${base}/api/today?mode=alfa`)).json();
   assert.equal(today.day, toDay(Date.now()));
