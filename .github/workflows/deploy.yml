@@ -1,0 +1,82 @@
+# Build da imagem, push no GHCR e deploy na VPS por SSH (app apps/trackdle do
+# repo infra), a cada push na master. Copiado de templates/github/deploy.yml.
+#
+# O repo e publico: o workflow nunca roda em pull_request, e nenhum dado do
+# servidor fica aqui. Segredos do ambiente "producao" (Settings > Environments):
+#   DEPLOY_HOST         IP ou dominio da VPS
+#   DEPLOY_SSH_KEY      chave privada (ed25519) so deste app; a publica vai em
+#                       bootstrap/deploy-keys/<app>.pub no repo infra
+#   DEPLOY_KNOWN_HOSTS  linha da chave do servidor: ssh-keyscan -t ed25519 <host>
+#                       (confira a impressao digital com ssh-keygen -lf no servidor)
+#
+# No servidor, a chave so roda bin/deploy-ssh <app>: nao abre shell, nao faz
+# tunel e nao faz deploy de outro app.
+name: deploy
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  APP: trackdle # nome da pasta apps/<nome> no repo infra
+  IMAGE: ghcr.io/${{ github.repository }} # o GHCR exige minusculas
+
+jobs:
+  build:
+    # O workflow_dispatch deixa escolher a branch: so a master vai para producao.
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: tag
+        run: echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.tag.outputs.tag }}
+            ${{ env.IMAGE }}:latest
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: producao
+    permissions: {} # so usa o SSH, nao o GITHUB_TOKEN
+    steps:
+      - name: deploy por ssh
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            "deploy@$HOST" "$APP" "$TAG"

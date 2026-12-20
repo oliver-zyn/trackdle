@@ -2,3 +2,4 @@ node_modules/
 tracks.json
 .env
 tracks.json.tmp
+data/

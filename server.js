@@ -16,6 +16,10 @@ const DEEZER_TIMEOUT_MS = 5000;
 const AUDIO_TIMEOUT_MS = 15000;
 // Os links de preview do Deezer expiram em cerca de 15 minutos.
 const PREVIEW_TTL_MS = 10 * 60 * 1000;
+// Mesmo padrao do seed.js: no container, aponta para o volume (/data/tracks.json).
+const TRACKS_FILE = process.env.TRACKS_FILE
+  ? path.resolve(process.env.TRACKS_FILE)
+  : path.join(__dirname, 'tracks.json');
 const AUDIO_ERROR = 'Nao foi possivel carregar o audio do Deezer. Tente novamente em instantes.';
 const SEARCH_ERROR = 'Busca indisponivel: o Deezer nao respondeu. Tente novamente em instantes.';
 
@@ -55,18 +59,22 @@ setInterval(() => {
 
 let tracksData = {};
 
+// Lanca erro em vez de sair: no /api/reload, um arquivo ausente nao derruba o servidor.
 function loadTracks() {
-  const filePath = path.join(__dirname, 'tracks.json');
-  if (!fs.existsSync(filePath)) {
-    console.error('tracks.json nao encontrado. Rode "npm run seed" primeiro.');
-    process.exit(1);
+  if (!fs.existsSync(TRACKS_FILE)) {
+    throw new Error(`${TRACKS_FILE} nao encontrado. Rode "npm run seed" primeiro.`);
   }
-  tracksData = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+  tracksData = JSON.parse(fs.readFileSync(TRACKS_FILE, 'utf-8'));
   const modes = Object.keys(tracksData);
   console.log(`Musicas carregadas: ${modes.map(m => `${m}(${tracksData[m].tracks.length})`).join(', ')}`);
 }
 
-loadTracks();
+try {
+  loadTracks();
+} catch (err) {
+  console.error(`Nao foi possivel carregar as musicas: ${err.message}`);
+  process.exit(1);
+}
 
 // Aceita so modos do proprio tracks.json (nada de "__proto__" ou "constructor").
 function getCategory(mode) {
@@ -324,6 +332,17 @@ app.post('/api/reload', (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Trackdle rodando em http://localhost:${PORT}`);
 });
+
+// No container o node e o PID 1 e ignora SIGTERM e SIGINT sem handler: o docker
+// stop esperaria 10 s e mataria o processo. Espera as respostas em andamento por
+// ate 5 s (o audio do Deezer pode levar 15 s) e sai.
+function shutdown(signal) {
+  console.log(`${signal} recebido, encerrando.`);
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 5000).unref();
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
