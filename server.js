@@ -142,7 +142,7 @@ const CATEGORY_TEXTS = new Map(CATEGORIES.map(c => [c.id, c]));
 
 app.get('/api/modes', (req, res) => {
   const modes = Object.entries(tracksData)
-    .filter(([, cat]) => cat.tracks.length > 0)
+    .filter(([, cat]) => Array.isArray(cat?.tracks) && cat.tracks.length > 0)
     .map(([id, cat]) => {
       const texts = CATEGORY_TEXTS.get(id);
       return {

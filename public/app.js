@@ -15,9 +15,9 @@ function utcDay() {
   return new Date().toISOString().slice(0, 10);
 }
 
-// O dia do jogo e o do servidor (o calendar.js vira o dia a 00h UTC ate 11/01/2027 e
-// a 00h de Brasilia depois), nunca o do relogio local. O utcDay so cobre o tempo antes
-// da primeira resposta.
+// O dia do jogo e o do servidor (o calendar.js vira o dia a 00h UTC ate a data de virada
+// do calendario, padrao 12/01/2027, e a 00h de Brasilia dali em diante), nunca o do
+// relogio local. O utcDay so cobre o tempo antes da primeira resposta.
 function todayKey() {
   return daily?.day || utcDay();
 }
@@ -152,7 +152,13 @@ async function getJson(url) {
   } catch (err) {
     throw new LoadError(LOAD_ERRORS.offline, err);
   }
-  const data = await res.json().catch(() => undefined);
+  let data;
+  try {
+    data = await res.json();
+  } catch (err) {
+    // A conexao caiu no meio da resposta (TypeError); o resto e corpo que nao e JSON.
+    if (err instanceof TypeError) throw new LoadError(LOAD_ERRORS.offline, err);
+  }
   if (!res.ok) {
     // As mensagens de erro da API ja vem em portugues; outra resposta (ex.: do proxy) nao.
     const msg = typeof data?.error === 'string' && data.error ? data.error : LOAD_ERRORS.generic;
@@ -168,8 +174,13 @@ async function fetchModes() {
   return data;
 }
 
-function fetchToday(mode) {
-  return getJson(`/api/today?mode=${encodeURIComponent(mode)}`);
+async function fetchToday(mode) {
+  const data = await getJson(`/api/today?mode=${encodeURIComponent(mode)}`);
+  // Sem dia ou sem musica, o jogo abriria quebrado: melhor a tela de erro.
+  if (typeof data?.day !== 'string' || !data.title) {
+    throw new LoadError(LOAD_ERRORS.generic, '/api/today: resposta sem musica');
+  }
+  return data;
 }
 
 // Tela de erro da carga: texto em portugues e o subtitulo sem o "carregando...".
@@ -205,7 +216,8 @@ function renderModes() {
 }
 
 async function switchMode(mode) {
-  if (mode === currentMode && daily) return;
+  // Ja aberto. Se a carga deste modo falhou, o daily ainda e o do modo anterior: carrega de novo.
+  if (mode === currentMode && daily?.mode === mode) return;
   // Cada modo guarda o proprio progresso: troca sem perguntar e retoma de onde parou.
   hideModal();
   stopAudio();
@@ -308,13 +320,20 @@ function initGame() {
   }
 }
 
+// Algumas faixas do seed vem sem album ('' ou ausente).
+function albumName() {
+  return typeof daily?.album === 'string' ? daily.album.trim() : '';
+}
+
 function updateCover() {
   const n  = guesses.length;
   const b  = phase !== 'playing' ? 0   : BLUR_STEPS[Math.min(n, BLUR_STEPS.length-1)];
   const br = phase !== 'playing' ? 1   : BRIGHT_STEPS[Math.min(n, BRIGHT_STEPS.length-1)];
   const img = document.getElementById('cover-img');
   img.style.filter = `blur(${b}px) brightness(${br})`;
-  img.alt = phase !== 'playing' ? `capa: ${daily.album}` : 'capa oculta - adivinhe a música';
+  const album = albumName();
+  img.alt = phase === 'playing' ? 'capa oculta - adivinhe a música'
+    : album ? `capa: ${album}` : 'capa do álbum';
   document.getElementById('cover-scan').style.opacity = phase !== 'playing' ? '0' : '1';
 }
 
@@ -403,8 +422,12 @@ function playClip() {
   audioEl.currentTime = 0;
   audioEl.play().catch(err => {
     // pause() ou load() antes de o play() comecar (parar, trocar de modo ou de trecho)
-    // interrompe o pedido: nao e falha do audio, e quem interrompeu ja arrumou o player.
-    if (err?.name === 'AbortError') return;
+    // interrompe o pedido: nao e falha do audio, entao nao tem aviso. Se ninguem arrumou
+    // o player (interrupcao que nao veio do stopAudio), ele volta ao inicio.
+    if (err?.name === 'AbortError') {
+      if (isPlaying && audioEl.paused) stopAudio();
+      return;
+    }
     console.error('trackdle: erro ao tocar o audio', err);
     stopAudio();
     showToast('erro ao tocar áudio');
@@ -816,8 +839,8 @@ function showModal() {
   document.getElementById('modal-title').style.color = won ? '#E8A020' : '#F5F0E8';
   document.getElementById('modal-album').textContent = daily.title;
   document.getElementById('modal-artist').textContent = daily.artist;
-  // Algumas faixas do seed vem sem album: sem ele, a linha some em vez de ficar "álbum: ".
-  const album = typeof daily.album === 'string' ? daily.album.trim() : '';
+  // Sem album, a linha some em vez de ficar "álbum: ".
+  const album = albumName();
   const albumEl = document.getElementById('modal-track');
   albumEl.textContent = album ? `álbum: ${album}` : '';
   albumEl.classList.toggle('hidden', !album);
@@ -1008,14 +1031,17 @@ async function init() {
       currentMode = modes[0]?.id || 'popular';
     }
     renderModes();
-    await loadDaily();
-
-    if (!localStorage.getItem('trackdle_seen_help')) {
-      showHelp();
-      localStorage.setItem('trackdle_seen_help', '1');
-    }
   } catch (err) {
     showLoadError(err);
+    return;
+  }
+  // O loadDaily mostra o proprio erro. A ajuda fica fora do try: uma falha nela
+  // (ex.: localStorage cheio) nao pode trocar o jogo pela tela de erro.
+  await loadDaily();
+
+  if (!localStorage.getItem('trackdle_seen_help')) {
+    showHelp();
+    try { localStorage.setItem('trackdle_seen_help', '1'); } catch {}
   }
 }
 
