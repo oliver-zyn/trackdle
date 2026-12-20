@@ -734,10 +734,14 @@ function showStats() {
   const maxDist = Math.max(...stats.dist, 1);
   const distEl = document.getElementById('stats-dist');
   distEl.innerHTML = '';
+  // Destaque pelo estado salvo do modo mostrado, no dia atual: carregando outro modo,
+  // phase e guesses ainda sao do jogo anterior.
+  const saved = loadState();
+  const wonIn = saved?.phase === 'won' && Array.isArray(saved.guesses) ? saved.guesses.length : 0;
   for (let i = 0; i < MAX_GUESSES; i++) {
     const count = stats.dist[i];
     const pctW = Math.max((count / maxDist) * 100, 8);
-    const isLast = phase === 'won' && guesses.length === i + 1;
+    const isLast = wonIn === i + 1;
     distEl.innerHTML += `
       <div class="dist-row">
         <span class="dist-label">${i + 1}</span>
