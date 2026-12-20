@@ -128,13 +128,15 @@ jobs:
           [ "$code" = 0 ] && [ $((t1 - t0)) -lt 8 ]; ok $? "docker stop: saiu com $code em $((t1 - t0)) s"
           docker start "$C" >/dev/null
           espera; ok $? "subiu de novo: /api/modes 200"
-          hoje2=$(hoje)
+          r2=0; hoje2=$(hoje) || r2=$?; ok $r2 "/api/today 200 nos dois modos depois do restart"
           sha2=$(shas)
           echo "sha antes:  $sha1"; echo "sha depois: $sha2"
           # Se o restart cruzou a virada (00h UTC hoje; 03h UTC depois de 12/01/2027),
           # o dia muda e um bloco novo pode ser sorteado: aí a comparação não vale.
+          # Só pula com as duas respostas certas e dias diferentes; resposta vazia
+          # ou com erro cai na comparação e conta como falha.
           dia1=$(head -n1 <<<"$hoje1" | jq -r .day); dia2=$(head -n1 <<<"$hoje2" | jq -r .day)
-          if [ "$dia1" != "$dia2" ]; then
+          if [ "$r2" = 0 ] && [ -n "$dia1" ] && [ -n "$dia2" ] && [ "$dia1" != "$dia2" ]; then
             echo "::notice::o restart cruzou a virada do dia ($dia1 -> $dia2): comparação da música do dia e do calendário pulada"
           else
             [ -n "$hoje1" ] && [ "$hoje1" = "$hoje2" ]; ok $? "musica do dia igual depois do restart ($dia1)"
