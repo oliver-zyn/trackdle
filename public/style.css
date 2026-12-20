@@ -120,6 +120,19 @@ body {
   border-color: var(--amber);
   font-weight: 700;
 }
+.mode-btn .st {
+  margin-left: 6px;
+  font-weight: 700;
+}
+.mode-btn .st.ok {
+  color: var(--green);
+}
+.mode-btn .st.no {
+  color: var(--red);
+}
+.mode-btn.active .st {
+  color: #0a0908;
+}
 
 .loader {
   text-align: center;

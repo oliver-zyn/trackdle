@@ -20,7 +20,7 @@ function todayKey() {
   return daily?.day || utcDay();
 }
 
-function stateKey() { return `trackdle_state_${currentMode}`; }
+function stateKey(mode = currentMode) { return `trackdle_state_${mode}`; }
 
 function loadState() {
   try {
@@ -72,7 +72,7 @@ function recordResult() {
   const day = daily.day;
   const stats = loadStats();
   // O mesmo dia nao conta duas vezes (outra aba, estado apagado e jogado de novo).
-  if (stats.lastPlayedDay === day) return;
+  if (stats.lastPlayedDay === day) { renderModes(); return; }
   const legacy = !stats.lastPlayedDay;
   stats.played++;
   if (phase === 'won') {
@@ -89,6 +89,21 @@ function recordResult() {
   }
   if (!stats.lastPlayedDay || day > stats.lastPlayedDay) stats.lastPlayedDay = day;
   saveStats(stats);
+  renderModes();
+}
+
+// Resultado de hoje de um modo ('won', 'lost' ou null), pelo estado salvo dele.
+function dayResult(mode) {
+  if (!daily) return null;
+  try {
+    const state = JSON.parse(localStorage.getItem(stateKey(mode)));
+    if (!state || state.day !== daily.day) return null;
+    return state.phase === 'won' || state.phase === 'lost' ? state.phase : null;
+  } catch { return null; }
+}
+
+function resultLabel(name, result) {
+  return `${name}, ${result === 'won' ? 'acertou' : 'errou'} hoje`;
 }
 
 function showView(name) {
@@ -119,6 +134,16 @@ function renderModes() {
     btn.className = 'mode-btn' + (m.id === currentMode ? ' active' : '');
     btn.textContent = m.name;
     btn.title = m.description;
+    // O simbolo e so visual; o leitor de tela le o rotulo ("Rock, errou hoje").
+    const result = dayResult(m.id);
+    if (result) {
+      const st = document.createElement('span');
+      st.className = 'st ' + (result === 'won' ? 'ok' : 'no');
+      st.textContent = result === 'won' ? '\u2713' : '\u2717';
+      st.setAttribute('aria-hidden', 'true');
+      btn.appendChild(st);
+      btn.setAttribute('aria-label', resultLabel(m.name, result));
+    }
     btn.onclick = () => switchMode(m.id);
     wrap.appendChild(btn);
   });
@@ -148,6 +173,8 @@ async function loadDaily() {
     const data = await fetchToday(currentMode);
     if (seq !== loadSeq) return;
     daily = { ...data, loadedAt: Date.now() };
+    // So com o dia do servidor da para marcar nas pilulas os modos jogados hoje.
+    renderModes();
     document.getElementById('logo-sub').textContent = 'adivinhe a musica do dia pelo trecho de audio';
     document.getElementById('btn-stats').classList.remove('hidden');
     initGame();
