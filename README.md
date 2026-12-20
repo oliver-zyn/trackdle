@@ -33,6 +33,8 @@ npm start
 
 Abra http://localhost:3000. Na primeira vez, o `npm start` roda o seed (`seed.js`), que busca as músicas nas playlists do Deezer e grava o `tracks.json` (leva uns 10 segundos). Para atualizar a lista depois, rode `npm run seed`.
 
+Os modos ficam em `src/categories.js`: o seed usa as playlists, e o servidor mostra o nome e a descrição de lá. Mudar o texto de um modo não exige rodar o seed de novo. O `id` é a chave do modo no `tracks.json`, no `calendar.json` e no navegador dos jogadores: não mude.
+
 A música de cada dia fica no `calendar.json`, que o servidor cria e completa na mesma pasta do `tracks.json` (`src/calendar.js`). A partir da data de virada, o servidor sorteia blocos de 7 dias e mantém sempre de 7 a 13 dias sorteados à frente. Cada volta pelo catálogo de um modo passa por todas as músicas, sem repetir artista em 7 dias. Um seed novo, um reload ou um restart não mudam os dias já sorteados. O seed novo vale a partir do próximo bloco: a música nova entra na volta em andamento, e a que saiu da lista não é mais sorteada, mas continua nos dias já gravados com os dados dela. Se não der para respeitar os 7 dias (um artista com músicas demais no modo, ou poucas músicas sobrando no fim de uma volta depois de um seed novo), o servidor usa a ordem menos ruim e avisa no log. Para trocar a música de um dia já sorteado, pare o servidor, edite o `calendar.json` e suba de novo: o reload relê o `tracks.json`, não o calendário. Para conferir as regras contra um `tracks.json`, simulando dois anos de jogo:
 
 ```bash

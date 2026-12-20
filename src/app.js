@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const express = require('express');
 const path = require('path');
 const { addDays, normalize } = require('./calendar');
@@ -19,6 +20,15 @@ const SEARCH_DEEZER_LIMIT = 25;
 
 // Express 4 nao trata erro de handler async: sem isso, uma excecao derruba o processo.
 const route = handler => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+
+// Compara o segredo em tempo constante. Os dois lados viram sha256 (32 bytes), porque
+// o timingSafeEqual exige o mesmo tamanho e o tamanho do segredo tambem nao deve vazar.
+function sameSecret(given, expected) {
+  if (typeof given !== 'string' || !expected) return false;
+  const a = crypto.createHash('sha256').update(given).digest();
+  const b = crypto.createHash('sha256').update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
+}
 
 // Cria o app Express sem tocar no disco nem abrir porta: o server.js carrega o
 // tracks.json, cria o calendario e chama o listen. Os testes passam uma lista
@@ -231,7 +241,7 @@ function createApp({
   }));
 
   app.post('/api/reload', (req, res) => {
-    if (!reloadSecret || req.headers['x-reload-secret'] !== reloadSecret) {
+    if (!sameSecret(req.headers['x-reload-secret'], reloadSecret)) {
       return res.status(403).json({ error: 'não autorizado.' });
     }
     try {
