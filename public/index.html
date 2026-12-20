@@ -187,10 +187,21 @@
         <p class="modal-artist" id="modal-artist"></p>
         <p class="modal-track" id="modal-track"></p>
         <p class="modal-won" id="modal-won"></p>
-        <p class="modal-countdown" id="modal-countdown"></p>
+        <div class="streak">
+          <div class="stat-box">
+            <div class="stat-num" id="modal-streak">0</div>
+            <div class="stat-label">sequência<br />atual</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-num" id="modal-best">0</div>
+            <div class="stat-label">melhor<br />sequência</div>
+          </div>
+        </div>
         <button class="btn-share" onclick="share()">
           compartilhar resultado
         </button>
+        <div class="next" id="modal-next"></div>
+        <p class="modal-countdown" id="modal-countdown"></p>
         <button class="btn-close" onclick="hideModal()">fechar</button>
       </div>
     </div>

@@ -565,8 +565,48 @@ function showModal() {
   document.getElementById('modal-artist').textContent = daily.artist;
   document.getElementById('modal-track').textContent  = `album: ${daily.album}`;
   document.getElementById('modal-won').textContent    = won ? `em ${guesses.length} tentativa${guesses.length !== 1 ? 's' : ''}` : '';
+  const stats = loadStats();
+  document.getElementById('modal-streak').textContent = currentStreak(stats);
+  document.getElementById('modal-best').textContent   = stats.maxStreak || 0;
+  renderNext();
   startCountdown();
   document.getElementById('modal').classList.remove('hidden');
+}
+
+// Botoes dos outros modos: os que faltam levam direto para o modo; os jogados ficam apagados.
+function renderNext() {
+  const wrap = document.getElementById('modal-next');
+  wrap.innerHTML = '';
+  const others = modes.filter(m => m.id !== currentMode);
+  const left = others.filter(m => !dayResult(m.id)).length;
+  const msg = document.createElement('p');
+  wrap.appendChild(msg);
+  if (!left) {
+    msg.className = 'next-done';
+    msg.textContent = modes.length > 1
+      ? `você jogou os ${modes.length} modos de hoje. até amanhã!`
+      : 'até amanhã!';
+    return;
+  }
+  msg.textContent = left > 1 ? `ainda faltam ${left} músicas hoje` : 'ainda falta 1 música hoje';
+  const grid = document.createElement('div');
+  grid.className = 'next-grid';
+  others.forEach(m => {
+    const result = dayResult(m.id);
+    const btn = document.createElement('button');
+    btn.textContent = m.name;
+    const st = document.createElement('span');
+    st.setAttribute('aria-hidden', 'true');
+    st.textContent = result === 'won' ? ' \u2713' : result === 'lost' ? ' \u2717' : ' \u2192';
+    btn.appendChild(st);
+    if (result) {
+      btn.className = 'done';
+      btn.setAttribute('aria-label', resultLabel(m.name, result));
+    }
+    btn.onclick = () => switchMode(m.id);
+    grid.appendChild(btn);
+  });
+  wrap.appendChild(grid);
 }
 
 function hideModal() {
