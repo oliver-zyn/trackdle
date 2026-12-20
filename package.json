@@ -6,7 +6,8 @@
   "scripts": {
     "prestart": "node seed.js --if-missing",
     "start": "node server.js",
-    "seed": "node seed.js"
+    "seed": "node seed.js",
+    "conferir": "node scripts/conferir-calendario.js"
   },
   "engines": {
     "node": ">=18"
