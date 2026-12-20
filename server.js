@@ -27,6 +27,7 @@ const CALENDAR_FILE = process.env.CALENDAR_FILE
   : path.join(path.dirname(TRACKS_FILE), 'calendar.json');
 // Data em que comecam o calendario embaralhado e a virada a meia-noite de
 // Brasilia. So vale na criacao do calendar.json; depois, vale a gravada nele.
+// Num primeiro deploy depois dessa data, use uma data futura no ambiente.
 const CALENDAR_START = process.env.CALENDAR_START || DEFAULT_START;
 const AUDIO_ERROR = 'Nao foi possivel carregar o audio do Deezer. Tente novamente em instantes.';
 const SEARCH_ERROR = 'Busca indisponivel: o Deezer nao respondeu. Tente novamente em instantes.';
@@ -332,10 +333,11 @@ app.post('/api/reload', (req, res) => {
   try {
     loadTracks();
     // A lista nova nao muda os dias ja sorteados; so entra nas proximas voltas.
-    calendar.sync(tracksData, Date.now());
+    const saved = calendar.sync(tracksData, Date.now());
     // Descarta o audio e os links guardados, que podem ter vencido.
     audioCache.clear();
     previewCache.clear();
+    if (!saved) return res.status(500).json({ error: 'lista recarregada, mas o calendário não foi gravado. veja o log.' });
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: err.message });

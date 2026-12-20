@@ -19,6 +19,7 @@
 // scripts/conferir-calendario.js usam o mesmo codigo.
 
 const fs = require('fs');
+const path = require('path');
 
 const VERSION = 1;
 // Data de virada padrao (o CALENDAR_START do ambiente troca).
@@ -34,7 +35,6 @@ const SONG_GAP = 30;
 // Quantos dias ficam sorteados a frente de hoje (sempre mais de 1 ano).
 const HORIZON_DAYS = 400;
 const MAX_ATTEMPTS = 300;
-const MODE_RE = /^[a-z0-9_-]{1,40}$/i;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // ---------- datas (AAAA-MM-DD) ----------
@@ -119,17 +119,21 @@ function catalogOf(tracks) {
   return list;
 }
 
+const text = v => (typeof v === 'string' ? v : v == null ? '' : String(v));
+
+// Sempre com os tipos que o parseCalendar exige, mesmo com uma faixa estranha na lista.
 function makeEntry(day, number, cycle, t) {
+  const track = t && typeof t === 'object' ? t : {};
   return {
     day,
     number,
     cycle,
-    title: t.title,
-    artist: t.artist,
-    album: t.album || '',
-    cover: t.cover || '',
-    deezerId: t.deezerId,
-    preview: t.preview || '',
+    title: text(track.title),
+    artist: text(track.artist),
+    album: text(track.album),
+    cover: text(track.cover),
+    deezerId: Number.isFinite(track.deezerId) ? track.deezerId : null,
+    preview: text(track.preview),
   };
 }
 
@@ -174,6 +178,14 @@ function tryOrder(items, history, songGap, random, relaxed) {
   const remaining = items.slice();
   const seq = history.slice();
   const out = [];
+  // Ultima posicao de cada artista e de cada musica, para o modo "relaxed".
+  const lastArtist = new Map();
+  const lastSong = new Map();
+  const mark = (it, i) => {
+    lastSong.set(it.key, i);
+    for (const a of it.artists) lastArtist.set(a, i);
+  };
+  seq.forEach((it, i) => it && mark(it, i));
 
   while (remaining.length) {
     const pos = seq.length;
@@ -191,13 +203,18 @@ function tryOrder(items, history, songGap, random, relaxed) {
       if (!relaxed) return null;
       // Sem saida: fica com a musica cujo artista apareceu ha mais tempo.
       const distance = it => {
-        for (let i = pos - 1; i >= 0; i--) {
-          if (seq[i] && (seq[i].key === it.key || seq[i].artists.some(a => it.artists.includes(a)))) return pos - i;
-        }
-        return Infinity;
+        const last = Math.max(lastSong.get(it.key) ?? -1, ...it.artists.map(a => lastArtist.get(a) ?? -1));
+        return last < 0 ? Infinity : pos - last;
       };
       let best = remaining[0];
-      for (const it of remaining) if (distance(it) > distance(best)) best = it;
+      let bestDistance = distance(best);
+      for (const it of remaining) {
+        const d = distance(it);
+        if (d > bestDistance) {
+          best = it;
+          bestDistance = d;
+        }
+      }
       pool = [best];
     }
 
@@ -213,6 +230,7 @@ function tryOrder(items, history, songGap, random, relaxed) {
 
     remaining.splice(remaining.indexOf(chosen), 1);
     for (const a of chosen.artists) left.set(a, left.get(a) - 1);
+    mark(chosen, seq.length);
     seq.push(chosen);
     out.push(chosen.track);
   }
@@ -224,7 +242,13 @@ function orderCycle(catalog, history, seedText) {
   const items = catalog.map(track => ({ track, key: songKey(track), artists: artistKeys(track.artist) }));
   const hist = history.map(e => (e ? { key: songKey(e), artists: artistKeys(e.artist) } : null));
   const songGap = songGapFor(items.length);
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+  // Se um artista tem musicas demais para caber a cada 7 dias, nem tenta: as
+  // 300 tentativas so travariam o servidor por segundos.
+  const perArtist = new Map();
+  for (const it of items) for (const a of it.artists) perArtist.set(a, (perArtist.get(a) || 0) + 1);
+  const heaviest = Math.max(0, ...perArtist.values());
+  const feasible = ARTIST_GAP * (heaviest - 1) + 1 <= items.length;
+  for (let attempt = 0; feasible && attempt < MAX_ATTEMPTS; attempt++) {
     const order = tryOrder(items, hist, songGap, seededRandom(hashSeed(`${seedText}#${attempt}`)), false);
     if (order) return { order, attempt, relaxed: false };
   }
@@ -234,13 +258,28 @@ function orderCycle(catalog, history, seedText) {
 
 // ---------- arquivo ----------
 
+// Grava no disco a entrada da pasta (o rename). No Windows nao da para abrir
+// pasta assim; ali o rename ja basta.
+function syncDir(dir) {
+  let fd;
+  try {
+    fd = fs.openSync(dir, 'r');
+    fs.fsyncSync(fd);
+  } catch {
+    // sem suporte nesta plataforma
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
 function serialize(data) {
   const modes = [...data.modes].map(([mode, list]) =>
     `    ${JSON.stringify(mode)}: [${list.length ? '\n' + list.map(e => `      ${JSON.stringify(e)}`).join(',\n') + '\n    ' : ''}]`);
   return `{\n  "version": ${data.version},\n  "start": ${JSON.stringify(data.start)},\n  "modes": {\n${modes.join(',\n')}\n  }\n}\n`;
 }
 
-// Valida o arquivo inteiro: datas consecutivas, numeros inteiros e dados da musica.
+// Valida o arquivo inteiro: datas consecutivas, "#numero" subindo 1 por dia a
+// partir da virada, voltas e dados da musica com os tipos certos.
 function parseCalendar(raw) {
   const d = JSON.parse(raw);
   if (!d || d.version !== VERSION) throw new Error(`versão ${d?.version} desconhecida`);
@@ -248,11 +287,15 @@ function parseCalendar(raw) {
   if (!d.modes || typeof d.modes !== 'object' || Array.isArray(d.modes)) throw new Error('sem modos');
   const modes = new Map();
   for (const [mode, list] of Object.entries(d.modes)) {
-    if (!MODE_RE.test(mode) || !Array.isArray(list)) throw new Error(`modo "${mode}" inválido`);
+    if (!mode || !Array.isArray(list)) throw new Error(`modo "${mode}" inválido`);
     list.forEach((e, i) => {
+      const prev = list[i - 1];
       const ok = e && isDay(e.day) && Number.isInteger(e.number) && Number.isInteger(e.cycle) &&
-        typeof e.title === 'string' && typeof e.artist === 'string' &&
-        (i === 0 || e.day === addDays(list[i - 1].day, 1));
+        (e.day < d.start ? e.cycle === 0 : e.cycle > 0) &&
+        ['title', 'artist', 'album', 'cover', 'preview'].every(k => typeof e[k] === 'string') &&
+        (e.deezerId === null || Number.isFinite(e.deezerId)) &&
+        (!prev || e.day === addDays(prev.day, 1)) &&
+        (!prev || e.day < d.start || e.number === prev.number + 1);
       if (!ok) throw new Error(`modo "${mode}", item ${i + 1} inválido`);
     });
     modes.set(mode, list);
@@ -306,8 +349,13 @@ class Calendar {
     if (!this.data) this.load(now);
     let changed = false;
     for (const [mode, category] of Object.entries(tracksData || {})) {
-      if (!MODE_RE.test(mode) || !Array.isArray(category?.tracks)) continue;
-      if (this.extend(mode, category.tracks, now)) changed = true;
+      if (!Array.isArray(category?.tracks)) continue;
+      // Um modo com problema nao impede os outros nem a subida.
+      try {
+        if (this.extend(mode, category.tracks, now)) changed = true;
+      } catch (err) {
+        this.log.error(`calendário: modo "${mode}" não foi completado (${err.message}).`);
+      }
     }
     if (changed || this.dirty) return this.save();
     return true;
@@ -340,17 +388,18 @@ class Calendar {
       }
     }
 
-    // Arquivo novo: se a data de virada ja chegou, ela passa para amanha, para
-    // o dia de hoje (que saiu pela regra antiga) nao mudar.
-    const today = toDay(now);
-    const start = today < this.configuredStart ? this.configuredStart : addDays(today, 1);
-    if (start !== this.configuredStart) {
-      this.log.warn(`calendário: a virada configurada (${this.configuredStart}) já passou; vale ${start}.`);
-    }
+    // Arquivo novo, sempre com a data configurada. Refazer depois da virada um
+    // arquivo perdido, com a mesma lista, da o mesmo calendario (o sorteio tem
+    // semente fixa) e o mesmo relogio. Num primeiro deploy depois da data,
+    // defina um CALENDAR_START futuro, senao o dia em andamento muda.
+    const start = this.configuredStart;
     this.data = { version: VERSION, start, modes: new Map() };
     this.byDay = new Map();
     this.dirty = true;
     this.log.log(`calendário: criando ${this.file} (virada em ${start}).`);
+    if (gameDay(now, start) >= start) {
+      this.log.warn(`calendário: a virada (${start}) já passou; os dias desde ela foram sorteados de novo com a lista atual.`);
+    }
   }
 
   push(mode, entry) {
@@ -365,23 +414,25 @@ class Calendar {
     let changed = false;
 
     let list = this.data.modes.get(mode);
-    if (!list) {
+    if (!list || !list.length) {
+      // Sem musica na lista e sem nada gravado: espera a lista (nao grava []).
+      if (!tracks.length) return false;
       list = [];
       this.data.modes.set(mode, list);
       this.byDay.set(mode, new Map());
       changed = true;
       // Antes da virada, grava os dias que ainda saem pela regra antiga (desde
       // ontem, que o /api/preview ainda aceita), com a lista de agora.
-      if (today < start && tracks.length) {
-        for (let d = addDays(today, -1); d < start; d = addDays(d, 1)) this.push(mode, legacyEntry(d, tracks));
-      }
+      for (let d = addDays(today, -1); d < start; d = addDays(d, 1)) this.push(mode, legacyEntry(d, tracks));
     }
 
     const catalog = catalogOf(tracks);
     const until = addDays(today > start ? today : start, HORIZON_DAYS);
     for (;;) {
       const last = list[list.length - 1];
-      const first = last ? addDays(last.day, 1) : (today < start ? start : today);
+      // Sem nada gravado (modo novo ou arquivo refeito depois da virada), o
+      // sorteio comeca na virada, como no arquivo original.
+      const first = last ? addDays(last.day, 1) : start;
       if (first > until) break;
       if (!catalog.length) {
         this.log.error(`calendário: modo "${mode}" sem músicas na lista; não dá para sortear a partir de ${first}.`);
@@ -394,7 +445,8 @@ class Calendar {
       if (relaxed) {
         this.log.warn(`calendário: modo "${mode}", volta a partir de ${first}: não deu para evitar artista repetido em 7 dias em todos os dias.`);
       }
-      const number = last ? last.number + 1 : 1;
+      // O "#numero" continua do ultimo dia antigo.
+      const number = (last || legacyEntry(addDays(start, -1), tracks)).number + 1;
       const cycle = (last ? last.cycle : 0) + 1;
       order.forEach((t, i) => this.push(mode, makeEntry(addDays(first, i), number + i, cycle, t)));
       changed = true;
@@ -402,15 +454,28 @@ class Calendar {
     return changed;
   }
 
-  // Grava num temporario e renomeia, para nunca deixar o arquivo pela metade.
+  // Grava num temporario, forca a escrita no disco e renomeia, para nunca
+  // deixar o arquivo pela metade nem vazio depois de uma queda de energia.
   save() {
-    const tmp = `${this.file}.tmp`;
+    const tmp = `${this.file}.${process.pid}.tmp`;
     try {
-      fs.writeFileSync(tmp, serialize(this.data), 'utf-8');
+      const fd = fs.openSync(tmp, 'w');
+      try {
+        fs.writeFileSync(fd, serialize(this.data), 'utf-8');
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
       fs.renameSync(tmp, this.file);
+      syncDir(path.dirname(this.file));
       this.dirty = false;
       return true;
     } catch (err) {
+      try {
+        fs.rmSync(tmp, { force: true });
+      } catch {
+        // sem como apagar o temporario; o proximo save tenta de novo
+      }
       this.dirty = true;
       this.log.error(`calendário: não foi possível gravar ${this.file} (${err.code || err.message}).`);
       return false;
