@@ -333,6 +333,10 @@ let searchQuery = '', searchState = 'idle', searchError = '', searchSeq = 0;
 // O jogador fechou a lista (Esc, clique fora ou envio): a resposta que chegar depois
 // so atualiza o conteudo, sem abrir por cima do jogo. Digitar ou voltar ao campo reabre.
 let dropdownClosedByPlayer = false;
+// A lista abre por cima do play: clique num item logo que ela aparece provavelmente
+// mirava o que estava embaixo e e ignorado. Enter e setas nao passam por essa regra.
+const ITEM_CLICK_GUARD_MS = 300;
+let dropdownShownAt = -Infinity;
 
 // Mesma regra do normalize() do server.js: mudou um, mude o outro.
 function normalize(s) {
@@ -461,18 +465,25 @@ function renderDropdown() {
       if (tried) btn.setAttribute('aria-disabled', 'true');
       btn.innerHTML = `<span class="sug-album">${esc(s.title)}</span>` +
         `<span class="sug-artist">${esc(s.artist)}${tried ? ' \u00B7 você já tentou essa' : ''}</span>`;
-      btn.onclick = () => pickSuggestion(i);
+      btn.onclick = () => {
+        if (performance.now() - dropdownShownAt < ITEM_CLICK_GUARD_MS) return;
+        pickSuggestion(i);
+      };
       drop.appendChild(btn);
     });
     drop.insertAdjacentHTML('beforeend',
       '<div class="sug-hint">enter escolhe a primeira \u00B7 \u2191 \u2193 para navegar</div>');
+    // Os itens acabaram de aparecer no lugar do "buscando...", que e bem menor.
+    dropdownShownAt = performance.now();
   }
   showDropdown();
 }
 
 function showDropdown() {
   if (searchState === 'idle' || dropdownClosedByPlayer) return;
-  document.getElementById('dropdown').classList.remove('hidden');
+  const drop = document.getElementById('dropdown');
+  if (drop.classList.contains('hidden')) dropdownShownAt = performance.now();
+  drop.classList.remove('hidden');
   placeDropdown();
 }
 
