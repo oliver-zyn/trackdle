@@ -68,7 +68,9 @@
       <div id="view-loading">
         <div class="loader">
           <div class="spinner"></div>
-          <p class="loader-msg" id="loading-msg">buscando faixa...</p>
+          <p class="loader-msg" id="loading-msg" role="status">
+            buscando faixa...
+          </p>
         </div>
       </div>
 
@@ -189,12 +191,7 @@
         <button class="btn-share" onclick="share()">
           compartilhar resultado
         </button>
-        <button
-          class="btn-close"
-          onclick="document.getElementById('modal').classList.add('hidden')"
-        >
-          fechar
-        </button>
+        <button class="btn-close" onclick="hideModal()">fechar</button>
       </div>
     </div>
 

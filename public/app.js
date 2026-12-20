@@ -151,9 +151,9 @@ function renderModes() {
 
 async function switchMode(mode) {
   if (mode === currentMode && daily) return;
-  if (phase === 'playing' && guesses.length > 0) {
-    if (!confirm('Voce tem um jogo em andamento. Trocar de modo?')) return;
-  }
+  // Cada modo guarda o proprio progresso: troca sem perguntar e retoma de onde parou.
+  hideModal();
+  stopAudio();
   currentMode = mode;
   localStorage.setItem('trackdle_mode', mode);
   renderModes();
@@ -165,8 +165,8 @@ let loadSeq = 0;
 async function loadDaily() {
   // Se o jogador trocar de modo de novo antes da resposta, so a ultima vale.
   const seq = ++loadSeq;
+  // Na troca de modo, o subtitulo e as pilulas ficam; so o jogo da lugar ao carregando.
   showView('loading');
-  document.getElementById('logo-sub').textContent = 'carregando musica do dia...';
 
   try {
     document.getElementById('loading-msg').textContent = 'buscando faixa...';
@@ -552,7 +552,8 @@ function startCountdown() {
 
 function showModal() {
   // Um setTimeout antigo pode disparar depois de trocar de modo: nao revela a resposta.
-  if (phase === 'playing') return;
+  // Com o outro modo ainda carregando, o fim mostraria o resultado do modo anterior.
+  if (phase === 'playing' || document.getElementById('view-game').classList.contains('hidden')) return;
   const won = phase === 'won';
   const cover = document.getElementById('modal-cover');
   cover.style.display = '';
@@ -568,11 +569,13 @@ function showModal() {
   document.getElementById('modal').classList.remove('hidden');
 }
 
+function hideModal() {
+  document.getElementById('modal').classList.add('hidden');
+  if (countdownInterval) { clearInterval(countdownInterval); countdownInterval = null; }
+}
+
 function closeModal(e) {
-  if (e.target.id === 'modal') {
-    document.getElementById('modal').classList.add('hidden');
-    if (countdownInterval) { clearInterval(countdownInterval); countdownInterval = null; }
-  }
+  if (e.target.id === 'modal') hideModal();
 }
 
 function showConfetti() {
