@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
@@ -353,8 +354,17 @@ app.get('/api/search', rateLimit(60), route(async (req, res) => {
   }
 }));
 
+// Compara o segredo em tempo constante. Os dois lados viram sha256 (32 bytes), porque
+// o timingSafeEqual exige o mesmo tamanho e o tamanho do segredo tambem nao deve vazar.
+function sameSecret(given, expected) {
+  if (typeof given !== 'string' || !expected) return false;
+  const a = crypto.createHash('sha256').update(given).digest();
+  const b = crypto.createHash('sha256').update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
 app.post('/api/reload', (req, res) => {
-  if (!RELOAD_SECRET || req.headers['x-reload-secret'] !== RELOAD_SECRET) {
+  if (!sameSecret(req.headers['x-reload-secret'], RELOAD_SECRET)) {
     return res.status(403).json({ error: 'não autorizado.' });
   }
   try {
