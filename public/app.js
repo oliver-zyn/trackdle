@@ -216,8 +216,10 @@ function renderModes() {
 }
 
 async function switchMode(mode) {
-  // Ja aberto. Se a carga deste modo falhou, o daily ainda e o do modo anterior: carrega de novo.
-  if (mode === currentMode && daily?.mode === mode) return;
+  // Ja aberto: nada a fazer. Na tela de erro, a pilula tenta de novo, mesmo que o daily seja
+  // deste modo (ele carregou antes, outro modo falhou e a volta tambem falhou).
+  const failed = !document.getElementById('view-error').classList.contains('hidden');
+  if (mode === currentMode && daily?.mode === mode && !failed) return;
   // Cada modo guarda o proprio progresso: troca sem perguntar e retoma de onde parou.
   hideModal();
   stopAudio();
