@@ -53,42 +53,58 @@ function saveStats(stats) {
   localStorage.setItem(statsKey(), JSON.stringify(stats));
 }
 
-// Dia anterior a "YYYY-MM-DD" (dia do servidor), contado em UTC puro, sem o fuso do aparelho.
+// Tempo UTC de um dia "YYYY-MM-DD" que existe no calendario, ou null.
+function dayTime(day) {
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const [y, m, d] = day.split('-').map(Number);
+  const time = Date.UTC(y, m - 1, d);
+  // Date.UTC aceita 31/02 (vira 03/03) e le o ano 0050 como 1950: a data tem de voltar igual.
+  const date = new Date(time);
+  if (Number.isNaN(time) || date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return null;
+  return time;
+}
+
+// Dia anterior ao dia do servidor, em UTC puro, sem o fuso do aparelho. Dia invalido: null.
 function prevDay(day) {
-  const [y, m, d] = String(day).split('-').map(Number);
-  const time = Date.UTC(y, m - 1, d - 1);
-  return Number.isNaN(time) ? '' : new Date(time).toISOString().slice(0, 10);
+  const time = dayTime(day);
+  return time === null ? null : new Date(time - 86400000).toISOString().slice(0, 10);
 }
 
 // Campos novos nas estatisticas (as chaves continuam as mesmas):
 // lastWinDay: dia da ultima vitoria; lastPlayedDay: dia do ultimo resultado gravado.
 // Sem lastPlayedDay, a estatistica e antiga (de antes das datas): a sequencia vale como esta.
 function currentStreak(stats) {
-  if (!stats.lastPlayedDay || !daily) return stats.streak || 0;
+  const yesterday = prevDay(daily?.day);
+  // Sem um dia valido do servidor nao da para comparar: mostra a sequencia salva.
+  if (!stats.lastPlayedDay || !yesterday) return stats.streak || 0;
   // Comparacao de texto funciona com YYYY-MM-DD. Vitoria antes de ontem: a sequencia acabou.
-  return stats.lastWinDay && stats.lastWinDay >= prevDay(daily.day) ? stats.streak || 0 : 0;
+  return stats.lastWinDay && stats.lastWinDay >= yesterday ? stats.streak || 0 : 0;
 }
 
 function recordResult() {
-  const day = daily.day;
+  const day = daily?.day;
   const stats = loadStats();
-  // O mesmo dia nao conta duas vezes (outra aba, estado apagado e jogado de novo).
-  if (stats.lastPlayedDay === day) { renderModes(); return; }
+  // Grava so dia valido e posterior ao ultimo gravado. O mesmo dia (recarregar, outra aba) ou
+  // um dia anterior (aba aberta desde ontem, dia do servidor que voltou) nao conta.
+  if (dayTime(day) === null || (stats.lastPlayedDay && day <= stats.lastPlayedDay)) {
+    renderModes();
+    return;
+  }
   const legacy = !stats.lastPlayedDay;
   stats.played++;
   if (phase === 'won') {
     stats.won++;
     // Continua so se a ultima vitoria foi ontem. Na estatistica antiga, sem data, soma 1
-    // para ninguem perder a sequencia na troca. O ">=" so tolera um dia do servidor que volte.
-    const keeps = legacy || (stats.lastWinDay && stats.lastWinDay >= prevDay(day));
+    // para ninguem perder a sequencia na publicacao.
+    const keeps = legacy || stats.lastWinDay === prevDay(day);
     stats.streak = keeps ? (stats.streak || 0) + 1 : 1;
     if (stats.streak > (stats.maxStreak || 0)) stats.maxStreak = stats.streak;
     stats.dist[guesses.length - 1]++;
-    if (!stats.lastWinDay || day > stats.lastWinDay) stats.lastWinDay = day;
+    stats.lastWinDay = day;
   } else {
     stats.streak = 0;
   }
-  if (!stats.lastPlayedDay || day > stats.lastPlayedDay) stats.lastPlayedDay = day;
+  stats.lastPlayedDay = day;
   saveStats(stats);
   renderModes();
 }
