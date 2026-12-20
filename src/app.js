@@ -36,8 +36,9 @@ function sameSecret(given, expected) {
 //   calendar     Calendar (src/calendar.js) ja sincronizado
 //   reloadSecret valor do header x-reload-secret do /api/reload ('' desliga)
 //   trustProxy   quantos proxies ficam na frente do app (0: nenhum)
+//   setInterval  registra a manutencao de tempos em tempos (calendario e caches)
 //
-// Devolve o app e as limpezas que o server.js roda de tempos em tempos.
+// Devolve o app e as rotinas de manutencao (os testes chamam direto).
 function createApp({
   tracks,
   loadTracks,
@@ -47,6 +48,7 @@ function createApp({
   fetch: fetchFn = globalThis.fetch,
   now = Date.now,
   publicDir = path.join(__dirname, '..', 'public'),
+  setInterval: every = globalThis.setInterval,
 }) {
   let tracksData = tracks;
   const deezer = createDeezer(fetchFn);
@@ -259,24 +261,35 @@ function createApp({
     }
   });
 
-  return {
-    app,
-    // Sorteia mais dias quando o calendario chega perto do fim e tenta de novo
-    // gravar o que ficou so na memoria.
-    syncCalendar: () => calendar.sync(tracksData, now()),
-    pruneRateLimits() {
-      const time = now();
-      for (const [ip, entry] of rateLimits) {
-        if (time - entry.start > 60000) rateLimits.delete(ip);
-      }
-    },
-    prunePreviewCache() {
-      const today = calendar.gameDay(now());
-      for (const [key] of previewCache) {
-        if (!key.startsWith(today)) previewCache.delete(key);
-      }
-    },
-  };
+  // Sorteia mais dias quando o calendario chega perto do fim e tenta de novo
+  // gravar o que ficou so na memoria. Usa a lista atual (a do ultimo reload).
+  const syncCalendar = () => calendar.sync(tracksData, now());
+  function pruneRateLimits() {
+    const time = now();
+    for (const [ip, entry] of rateLimits) {
+      if (time - entry.start > 60000) rateLimits.delete(ip);
+    }
+  }
+  function prunePreviewCache() {
+    const today = calendar.gameDay(now());
+    for (const [key] of previewCache) {
+      if (!key.startsWith(today)) previewCache.delete(key);
+    }
+  }
+
+  // Manutencao de tempos em tempos, registrada junto com o app para nao ficar
+  // esquecida no server.js. Os testes passam um setInterval que so anota.
+  every(pruneRateLimits, 120000);
+  every(() => {
+    try {
+      syncCalendar();
+    } catch (err) {
+      console.error(`calendário: falha ao completar (${err.message}).`);
+    }
+  }, 3600000);
+  every(prunePreviewCache, 3600000);
+
+  return { app, syncCalendar, pruneRateLimits, prunePreviewCache };
 }
 
 module.exports = { createApp };

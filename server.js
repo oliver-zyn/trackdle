@@ -59,23 +59,14 @@ try {
   process.exit(1);
 }
 
-const { app, syncCalendar, pruneRateLimits, prunePreviewCache } = createApp({
+// O createApp tambem liga a manutencao de tempos em tempos (calendario e caches).
+const { app } = createApp({
   tracks,
   loadTracks,
   calendar,
   reloadSecret: RELOAD_SECRET,
   trustProxy: TRUST_PROXY,
 });
-
-setInterval(pruneRateLimits, 120000);
-setInterval(() => {
-  try {
-    syncCalendar();
-  } catch (err) {
-    console.error(`calendário: falha ao completar (${err.message}).`);
-  }
-}, 3600000);
-setInterval(prunePreviewCache, 3600000);
 
 // No Express 5, um erro do listen (ex.: porta em uso) chega aqui em vez de ser
 // lancado: sai com erro, como antes.

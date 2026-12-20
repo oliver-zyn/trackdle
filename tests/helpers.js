@@ -92,11 +92,14 @@ function fakeDeezer({ search = () => ({ data: [] }), fail = [] } = {}) {
 
 // Sobe o app com a lista inventada, um calendario numa pasta temporaria e um
 // relogio controlado pelo teste (clock.now). Fecha sozinho no fim do teste.
+// Os timers de manutencao nao rodam sozinhos: ficam em "timers" ({ fn, ms }),
+// para o teste chamar quando quiser.
 async function startApp(t, { tracks = inventedTracks(), start = '2030-03-12', now, deezer = fakeDeezer(), reloadSecret = '', loadTracks } = {}) {
   const dir = tempDir(t);
   const clock = { now: now ?? Date.parse('2030-02-20T15:00:00Z') };
   const calendar = new Calendar({ file: path.join(dir, 'calendar.json'), start, log: quietLog });
   if (!calendar.sync(tracks, clock.now)) throw new Error('calendario de teste nao gravou');
+  const timers = [];
   const api = createApp({
     tracks,
     loadTracks: loadTracks || (() => tracks),
@@ -104,6 +107,7 @@ async function startApp(t, { tracks = inventedTracks(), start = '2030-03-12', no
     reloadSecret,
     fetch: deezer.fetch,
     now: () => clock.now,
+    setInterval: (fn, ms) => timers.push({ fn, ms }),
   });
   const server = await new Promise(resolve => {
     const s = api.app.listen(0, '127.0.0.1', () => resolve(s));
@@ -116,7 +120,7 @@ async function startApp(t, { tracks = inventedTracks(), start = '2030-03-12', no
   const base = `http://127.0.0.1:${server.address().port}`;
   const get = (p, headers = {}) => realFetch(base + p, { headers });
   const post = (p, headers = {}) => realFetch(base + p, { method: 'POST', headers });
-  return { base, get, post, clock, calendar, deezer, api, dir, tracks };
+  return { base, get, post, clock, calendar, deezer, api, dir, tracks, timers };
 }
 
 module.exports = { inventedTracks, fakeDeezer, fakeAudio, startApp, tempDir, quietLog };
