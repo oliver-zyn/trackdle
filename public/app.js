@@ -474,7 +474,7 @@ let dropdownClosedByPlayer = false;
 const ITEM_CLICK_GUARD_MS = 300;
 let dropdownShownAt = -Infinity;
 
-// Mesma regra do normalize() do calendar.js (usado pelo server.js): mudou um, mude o outro.
+// Mesma regra do normalize() do src/calendar.js: mudou um, mude o outro.
 function normalize(s) {
   return String(s || '').toLowerCase()
     .replace(/\s*\(.*?\)\s*/g, '')
