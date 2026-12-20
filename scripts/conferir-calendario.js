@@ -3,6 +3,7 @@
 // tracks.json: simula o deploy, a virada, seeds novos, reloads e restarts por
 // pelo menos 1 ano e confere as regras. Nao mexe em nada fora de uma pasta
 // temporaria. Por padrao nao mostra nomes de musicas nem de artistas.
+// O calendario sorteia em blocos de 7 dias, com 7 a 13 dias sorteados a frente.
 //
 //   node scripts/conferir-calendario.js --tracks <tracks.json> [opcoes]
 //
@@ -18,11 +19,27 @@ const os = require('os');
 const path = require('path');
 const cal = require('../calendar');
 
-const { Calendar, addDays, artistKeys, catalogOf, songKey, songGapFor, legacyEntry, toDay, isDay } = cal;
+const { Calendar, addDays, artistKeys, catalogOf, songGapFor, legacyEntry, toDay, isDay } = cal;
 const DAY_MS = 86400000;
 const HOUR_MS = 3600000;
-// Regra da tarefa, independente da constante do calendar.js.
+// Regras da tarefa, independentes das constantes do calendar.js.
 const ARTIST_GAP = 7;
+const AHEAD_MIN = 7;
+
+// Mesma musica: titulo e artista normalizados como no app (versoes contam
+// como uma). Chave propria do script, para nao confiar so no songKey().
+const chaveMusica = e => `${cal.normalize(e.title)}|${cal.normalize(e.artist)}`;
+// Musicas validas da lista, uma por chave.
+const chavesDaLista = tracks => new Set((Array.isArray(tracks) ? tracks : [])
+  .filter(t => t && typeof t.title === 'string' && typeof t.artist === 'string' && t.title && t.artist).map(chaveMusica));
+
+// Artistas de um dia: o principal (duplas separadas) e o convidado do titulo.
+// Regra propria do script, para nao confiar so no artistsOf() do calendar.js.
+function artistasDoDia(e) {
+  const main = artistKeys(e.artist);
+  const guest = /(?:feat\.?|ft\.?|featuring|with|part\.?|participa[cç][aã]o(?: especial)?(?: de)?)\s+([^)\]]+)/i.exec(e.title || '');
+  return guest ? [...new Set([...main, ...artistKeys(guest[1])])] : main;
+}
 
 // ---------- argumentos ----------
 
@@ -93,10 +110,9 @@ const modes = Object.keys(tracksData).filter(m => Array.isArray(tracksData[m]?.t
 
 // Confere artista em 7 dias, musica repetida dentro da volta, distancia entre
 // voltas, numeros e datas consecutivas. "legacyTracks" e a lista usada na
-// criacao (para os dias antes do arquivo); "cycleKeys", se vier, e o catalogo
-// esperado de cada volta. stats e cycleKeys sao Map (modo pode ser "__proto__").
-function checkRules(c, legacyTracks, cycleKeys, stats) {
-  const problems = { artist: [], song: [], gap: [], numbers: [], legacy: [], cycleSet: [] };
+// criacao (para os dias antes do arquivo). stats e Map (modo pode ser "__proto__").
+function checkRules(c, legacyTracks, stats) {
+  const problems = { artist: [], song: [], gap: [], numbers: [], legacy: [] };
   for (const mode of c.data.modes.keys()) {
     const list = c.data.modes.get(mode);
     if (!list.length) continue;
@@ -132,22 +148,22 @@ function checkRules(c, legacyTracks, cycleKeys, stats) {
       const e = entryAt(d);
       if (!e) continue;
       if (d >= c.start) {
-        const mine = artistKeys(e.artist);
+        const mine = artistasDoDia(e);
         for (let k = 1; k < ARTIST_GAP; k++) {
           const prev = entryAt(addDays(d, -k));
-          if (prev && artistKeys(prev.artist).some(a => mine.includes(a))) {
+          if (prev && artistasDoDia(prev).some(a => mine.includes(a))) {
             problems.artist.push(`${mode} ${d}: mesmo artista de ${k} dia(s) antes (${label(prev)} e ${label(e)})`);
           }
         }
         // Menor distancia real entre dois dias do mesmo artista (estatistica).
         for (let k = 1; k <= 60; k++) {
           const prev = entryAt(addDays(d, -k));
-          if (prev && artistKeys(prev.artist).some(a => mine.includes(a))) {
+          if (prev && artistasDoDia(prev).some(a => mine.includes(a))) {
             st.menorDistancia = Math.min(st.menorDistancia, k);
             break;
           }
         }
-        const key = songKey(e);
+        const key = chaveMusica(e);
         if (lastSeen.has(key)) {
           const prev = lastSeen.get(key);
           const cycleSize = list.filter(x => x.cycle === e.cycle).length;
@@ -158,20 +174,7 @@ function checkRules(c, legacyTracks, cycleKeys, stats) {
           }
         }
       }
-      lastSeen.set(songKey(e), e);
-    }
-
-    // Cada volta tem o catalogo inteiro daquele momento, uma vez cada.
-    if (cycleKeys?.has(mode)) {
-      for (const [cycle, expected] of cycleKeys.get(mode)) {
-        const got = list.filter(e => e.cycle === cycle).map(songKey);
-        const gotSet = new Set(got);
-        const missing = [...expected].filter(k => !gotSet.has(k)).length;
-        const extra = [...gotSet].filter(k => !expected.has(k)).length;
-        if (got.length !== expected.size || missing || extra) {
-          problems.cycleSet.push(`${mode} volta ${cycle}: ${got.length} dias, catálogo de ${expected.size}, ${missing} faltando, ${extra} a mais`);
-        }
-      }
+      lastSeen.set(chaveMusica(e), e);
     }
   }
   return problems;
@@ -236,15 +239,15 @@ if (opts.calendario) {
   c.load(Date.now());
   const now = Date.now();
   const stats = new Map();
-  const p = checkRules(c, tracksData, null, stats);
+  const p = checkRules(c, tracksData, stats);
   report(!p.legacy.length, 'dias antes da virada iguais à regra antiga com esta lista', p.legacy);
   report(!p.numbers.length, '"#número" e datas seguidos desde o último dia antigo', p.numbers);
   report(!p.artist.length, `nenhum artista repete em menos de ${ARTIST_GAP} dias a partir da virada`, p.artist);
   report(!p.song.length, 'nenhuma música repete dentro da mesma volta', p.song);
   report(!p.gap.length, 'música que volta na volta seguinte respeita a distância mínima', p.gap);
   const today = c.gameDay(now);
-  const short = [...c.data.modes].filter(([, l]) => !l.length || l[l.length - 1].day < addDays(today, 365)).map(([m]) => m);
-  report(!short.length, `calendário cobre pelo menos 1 ano a partir de hoje (${today})`, short);
+  const short = [...c.data.modes].filter(([, l]) => !l.length || l[l.length - 1].day < addDays(today, AHEAD_MIN)).map(([m]) => m);
+  report(!short.length, `calendário com pelo menos ${AHEAD_MIN} dias sorteados a partir de hoje (${today}); rode no mesmo dia da cópia`, short);
   const missing = modes.filter(m => !c.entry(m, today, tracksData[m].tracks));
   report(!missing.length, 'todos os modos têm música hoje', missing);
   printStats(stats, c);
@@ -295,13 +298,18 @@ function reseed(data, round) {
   return out;
 }
 
-function recordCycles(c, tracks, cycleKeys) {
+// Quando uma volta nova comeca, a anterior precisa ter tocado todas as musicas
+// da lista daquele momento (musica nova do seed entra na volta em andamento).
+function checkCycleEnds(c, tracks, maxSeen, problems) {
   for (const [mode, list] of c.data.modes) {
-    if (!cycleKeys.has(mode)) cycleKeys.set(mode, new Map());
-    const known = cycleKeys.get(mode);
-    for (const e of list) {
-      if (e.cycle > 0 && !known.has(e.cycle)) known.set(e.cycle, new Set(catalogOf(tracks[mode]?.tracks).map(songKey)));
+    const before = maxSeen.get(mode) || 0;
+    const top = list.reduce((m, e) => Math.max(m, e.cycle), 0);
+    for (let n = Math.max(2, before + 1); n <= top; n++) {
+      const played = new Set(list.filter(e => e.cycle === n - 1).map(chaveMusica));
+      const missing = [...chavesDaLista(tracks[mode]?.tracks)].filter(k => !played.has(k));
+      if (missing.length) problems.push(`${mode}: a volta ${n} começou com ${missing.length} música(s) da lista sem tocar na volta ${n - 1}`);
     }
+    maxSeen.set(mode, Math.max(before, top));
   }
 }
 
@@ -327,9 +335,21 @@ try {
     console.log(`  calendário do deploy gravado em ${opts.saida}`);
   }
   {
-    const expectedPinned = Math.max(0, Math.round((Date.parse(c.start) - Date.parse(addDays(opts.deploy, -1))) / DAY_MS));
-    const wrong = modes.filter(m => c.data.modes.get(m).filter(e => e.day < c.start).length !== expectedPinned);
-    report(!wrong.length, `deploy: ${expectedPinned} dias antes da virada gravados por modo, de ontem até a véspera da virada`, wrong);
+    // Dias antigos gravados: de ontem (ou de 30 dias antes da virada, o que vier
+    // antes) ate a vespera da virada.
+    const pinFrom = [addDays(opts.deploy, -1), addDays(c.start, -30)].sort()[0];
+    const expectedPinned = Math.max(0, Math.round((Date.parse(c.start) - Date.parse(pinFrom)) / DAY_MS));
+    const wrong = modes.filter(m => {
+      const old = c.data.modes.get(m).filter(e => e.day < c.start);
+      return old.length !== expectedPinned || old[0]?.day !== pinFrom;
+    });
+    report(!wrong.length, `deploy: ${expectedPinned} dias antes da virada gravados por modo, de ${pinFrom} até a véspera da virada`, wrong);
+    const drawn = modes.filter(m => c.data.modes.get(m).some(e => e.day >= c.start));
+    if (opts.deploy < addDays(c.start, -7)) {
+      report(!drawn.length, 'deploy com mais de 7 dias de folga: nada depois da virada sorteado ainda (um seed novo antes dela ainda entra)', drawn);
+    } else {
+      report(drawn.length === modes.length, 'deploy a 7 dias ou menos da virada: o primeiro bloco depois dela já sai sorteado', modes.filter(m => !drawn.includes(m)));
+    }
     const again = path.join(tmp, 'de-novo.json');
     new Calendar({ file: again, start: opts.virada, log: quietLog }).sync(tracksData, deployNow + 2 * HOUR_MS);
     report(fs.readFileSync(again, 'utf-8') === fs.readFileSync(file, 'utf-8'),
@@ -368,8 +388,9 @@ try {
   // 3. Dia a dia por --dias dias, com seeds novos, reloads e restarts.
   {
     let tracks = clone(tracksData);
-    const cycleKeys = new Map();
-    recordCycles(c, tracks, cycleKeys);
+    const maxCycle = new Map();
+    const cycleEnds = [];
+    checkCycleEnds(c, tracks, maxCycle, cycleEnds);
     let snap = snapshot(c);
     const changed = [];
     const coverage = [];
@@ -392,16 +413,20 @@ try {
         restarts++;
       }
       if (!c.sync(tracks, t)) changed.push(`dia ${i}: não gravou`);
-      recordCycles(c, tracks, cycleKeys);
+      checkCycleEnds(c, tracks, maxCycle, cycleEnds);
 
       const now = snapshot(c);
       for (const [k, v] of snap) if (now.get(k) !== v) changed.push(`${k.split('|')[0]} ${k.split('|')[1]} mudou`);
       snap = now;
 
       const today = c.gameDay(t);
+      // Sorteio em blocos de 7 dias: no maximo 13 dias a frente (ou ate a vespera
+      // da virada, que fica gravada desde o deploy com a regra antiga).
+      const maxEnd = [addDays(today, AHEAD_MIN + 6), addDays(c.start, -1)].sort().pop();
       for (const m of modes) {
         const list = c.data.modes.get(m);
-        if (!list || list[list.length - 1].day < addDays(today, 365)) coverage.push(`${m} em ${today}: só até ${list?.[list.length - 1]?.day}`);
+        if (!list || list[list.length - 1].day < addDays(today, AHEAD_MIN)) coverage.push(`${m} em ${today}: só até ${list?.[list.length - 1]?.day}`);
+        if (list && list[list.length - 1].day > maxEnd) coverage.push(`${m} em ${today}: sorteado demais, até ${list[list.length - 1].day}`);
         const e = c.entry(m, today, tracks[m].tracks);
         if (!e || !e.title || !e.artist || e.deezerId === undefined) served.push(`${m} ${today}: sem dados`);
         else if (!tracks[m].tracks.some(x => x.deezerId === e.deezerId)) goneServed++;
@@ -420,18 +445,19 @@ try {
         }
       }
     }
+    const fakes = [...c.data.modes.values()].flat().filter(e => e.title.startsWith('faixa teste')).length;
     report(!changed.length, `seed, reload e restart: nenhum dia já sorteado mudou (${opts.dias} dias, ${reseeds} seeds novos, ${restarts} restarts)`, changed);
-    report(!coverage.length, 'calendário sempre com pelo menos 1 ano sorteado à frente', coverage);
+    report(!coverage.length, `calendário sempre com ${AHEAD_MIN} a ${AHEAD_MIN + 6} dias sorteados à frente (seed novo vale a partir do próximo bloco de 7 dias)`, coverage);
     report(!served.length && goneServed > 0, `música que saiu da lista ainda sai com os dados (${goneServed} dias servidos com música que já não estava na lista)`, served);
     report(!preview.length, '/api/preview aceita hoje e ontem; qualquer outro dia vira hoje', preview);
+    report(!cycleEnds.length && fakes > 0, `volta só acaba depois de tocar toda a lista do momento; músicas novas dos seeds entraram (${fakes} dias)`, cycleEnds);
 
     const stats = new Map();
-    const p = checkRules(c, tracksData, cycleKeys, stats);
+    const p = checkRules(c, tracksData, stats);
     report(!p.legacy.length, 'dias gravados antes da virada iguais à regra antiga com a lista do deploy', p.legacy);
     report(!p.numbers.length, '"#número" sobe 1 por dia desde o último dia antigo, sem salto na virada', p.numbers);
-    report(!p.artist.length, `nenhum artista repete em menos de ${ARTIST_GAP} dias a partir da virada (inclui os dias antigos antes dela)`, p.artist);
+    report(!p.artist.length, `nenhum artista (principal, dupla ou convidado no título) repete em menos de ${ARTIST_GAP} dias a partir da virada (inclui os dias antigos antes dela)`, p.artist);
     report(!p.song.length, 'nenhuma música (versões contam como uma) repete dentro da mesma volta', p.song);
-    report(!p.cycleSet.length, 'cada volta tem o catálogo inteiro do modo naquele momento, uma vez cada', p.cycleSet);
     report(!p.gap.length, 'música que volta na volta seguinte respeita a distância mínima', p.gap);
     printStats(stats, c);
     console.log('');
@@ -507,10 +533,13 @@ try {
     c6.sync(empty, deployNow);
     const noEmptyList = !c6.data.modes.has(first);
     c6.sync(tracksData, deployNow + HOUR_MS);
+    const pinned = (c6.data.modes.get(first) || []).filter(e => e.day < opts.virada).length;
+    // O primeiro bloco depois da virada so e sorteado quando faltam 7 dias para ela.
+    const nearStart = Date.parse(`${addDays(opts.virada, -2)}T15:00:00Z`);
+    c6.sync(tracksData, nearStart);
     const list = c6.data.modes.get(first) || [];
     const atStart = list.find(e => e.day === opts.virada);
     const legacyLast = legacyEntry(addDays(opts.virada, -1), tracksData[first].tracks);
-    const pinned = list.filter(e => e.day < opts.virada).length;
     report(noEmptyList && pinned > 0 && atStart?.number === legacyLast.number + 1,
       `modo "${first}" vazio no primeiro sync e cheio no seguinte: dias antigos gravados e "#número" continua na virada`);
 
@@ -520,8 +549,10 @@ try {
     fs.writeFileSync(f, JSON.stringify(withEmpty));
     const c6b = new Calendar({ file: f, start: opts.virada, log: quietLog });
     c6b.sync(tracksData, deployNow + 2 * HOUR_MS);
+    const pinned2 = (c6b.data.modes.get(first) || []).filter(e => e.day < opts.virada).length;
+    c6b.sync(tracksData, nearStart);
     const list2 = c6b.data.modes.get(first) || [];
-    report(list2.filter(e => e.day < opts.virada).length === pinned && list2.find(e => e.day === opts.virada)?.number === legacyLast.number + 1,
+    report(pinned2 === pinned && list2.find(e => e.day === opts.virada)?.number === legacyLast.number + 1,
       `modo "${first}" gravado como lista vazia: tratado como novo (dias antigos e "#número" certos)`);
 
     const odd = clone(tracksData);
