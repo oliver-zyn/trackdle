@@ -5,19 +5,19 @@ const CATEGORIES = [
   {
     id: 'popular',
     name: 'Mais Populares',
-    description: 'As musicas mais iconicas de todos os tempos',
+    description: 'As músicas mais icônicas de todos os tempos',
     playlists: [1257015791, 1036183001],
   },
   {
     id: 'br',
     name: 'Brasil',
-    description: 'O melhor da musica brasileira',
+    description: 'O melhor da música brasileira',
     playlists: [9544955922, 1505221293, 12994646443, 556502217],
   },
   {
     id: 'rock',
     name: 'Rock',
-    description: 'Classicos do rock em todas as eras',
+    description: 'Clássicos do rock em todas as eras',
     playlists: [1914493102, 1306931615],
   },
   {
