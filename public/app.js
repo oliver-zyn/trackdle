@@ -138,7 +138,7 @@ async function fetchToday(mode) {
   const res = await fetch(`/api/today?mode=${encodeURIComponent(mode)}`);
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `Erro ${res.status}`);
+    throw new Error(err.error || `erro ${res.status}`);
   }
   return res.json();
 }
@@ -192,14 +192,14 @@ async function loadDaily() {
     daily = { ...data, loadedAt: Date.now() };
     // So com o dia do servidor da para marcar nas pilulas os modos jogados hoje.
     renderModes();
-    document.getElementById('logo-sub').textContent = 'adivinhe a musica do dia pelo trecho de audio';
+    document.getElementById('logo-sub').textContent = 'adivinhe a música do dia pelo trecho de áudio';
     document.getElementById('btn-stats').classList.remove('hidden');
     initGame();
     showView('game');
   } catch (err) {
     if (seq !== loadSeq) return;
     document.getElementById('error-msg').textContent =
-      err instanceof TypeError ? 'Erro ao conectar com o servidor.' : err.message;
+      err instanceof TypeError ? 'erro ao conectar com o servidor.' : err.message;
     showView('error');
   }
 }
@@ -277,7 +277,7 @@ function updateCover() {
   const br = phase !== 'playing' ? 1   : BRIGHT_STEPS[Math.min(n, BRIGHT_STEPS.length-1)];
   const img = document.getElementById('cover-img');
   img.style.filter = `blur(${b}px) brightness(${br})`;
-  img.alt = phase !== 'playing' ? `Capa: ${daily.album}` : 'Capa oculta - adivinhe a musica';
+  img.alt = phase !== 'playing' ? `capa: ${daily.album}` : 'capa oculta - adivinhe a música';
   document.getElementById('cover-scan').style.opacity = phase !== 'playing' ? '0' : '1';
 }
 
@@ -355,17 +355,17 @@ function playClip() {
 
   if (audioFailed) {
     document.getElementById('player-error').classList.remove('hidden');
-    showToast('audio indisponivel');
+    showToast('áudio indisponível');
     return;
   }
   if (!audioReady) {
-    showToast('carregando audio...');
+    showToast('carregando áudio...');
     return;
   }
 
   audioEl.currentTime = 0;
   audioEl.play().catch(() => {
-    showToast('erro ao tocar audio');
+    showToast('erro ao tocar áudio');
     isPlaying = false;
     btn.innerHTML = '\u25B6';
     return;
@@ -443,6 +443,8 @@ function resetSearch() {
   sugs = []; activeIdx = -1;
   searchQuery = ''; searchState = 'idle'; searchError = '';
   hideDropdown();
+  // Escondida nao basta: sem limpar, o HTML guarda os itens da busca anterior (ex.: outro modo).
+  document.getElementById('dropdown').innerHTML = '';
 }
 
 function handleInput(val) {
@@ -748,8 +750,8 @@ function startCountdown() {
   const update = () => {
     const left = getTimeUntilNextDay();
     el.textContent = left
-      ? `proxima musica em ${left}`
-      : 'nova musica disponivel! recarregue a pagina';
+      ? `próxima música em ${left}`
+      : 'nova música disponível! recarregue a página';
   };
   update();
   countdownInterval = setInterval(update, 1000);
@@ -773,7 +775,7 @@ function showModal() {
   document.getElementById('modal-title').style.color = won ? '#E8A020' : '#F5F0E8';
   document.getElementById('modal-album').textContent = daily.title;
   document.getElementById('modal-artist').textContent = daily.artist;
-  document.getElementById('modal-track').textContent  = `album: ${daily.album}`;
+  document.getElementById('modal-track').textContent  = `álbum: ${daily.album}`;
   document.getElementById('modal-won').textContent    = won ? `em ${guesses.length} tentativa${guesses.length !== 1 ? 's' : ''}` : '';
   const stats = loadStats();
   document.getElementById('modal-streak').textContent = currentStreak(stats);
@@ -918,9 +920,9 @@ function showStats() {
 
   document.getElementById('stats-grid').innerHTML = `
     <div class="stat-box"><div class="stat-num">${stats.played}</div><div class="stat-label">jogos</div></div>
-    <div class="stat-box"><div class="stat-num">${pct}%</div><div class="stat-label">vitorias</div></div>
-    <div class="stat-box"><div class="stat-num">${currentStreak(stats)}</div><div class="stat-label">sequencia<br>atual</div></div>
-    <div class="stat-box"><div class="stat-num">${stats.maxStreak}</div><div class="stat-label">melhor<br>sequencia</div></div>
+    <div class="stat-box"><div class="stat-num">${pct}%</div><div class="stat-label">vitórias</div></div>
+    <div class="stat-box"><div class="stat-num">${currentStreak(stats)}</div><div class="stat-label">sequência<br>atual</div></div>
+    <div class="stat-box"><div class="stat-num">${stats.maxStreak}</div><div class="stat-label">melhor<br>sequência</div></div>
   `;
 
   const maxDist = Math.max(...stats.dist, 1);
@@ -968,7 +970,7 @@ async function init() {
       localStorage.setItem('trackdle_seen_help', '1');
     }
   } catch (err) {
-    document.getElementById('error-msg').textContent = 'Erro ao conectar com o servidor.';
+    document.getElementById('error-msg').textContent = 'erro ao conectar com o servidor.';
     showView('error');
   }
 }

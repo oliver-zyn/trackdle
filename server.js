@@ -20,8 +20,8 @@ const PREVIEW_TTL_MS = 10 * 60 * 1000;
 const TRACKS_FILE = process.env.TRACKS_FILE
   ? path.resolve(process.env.TRACKS_FILE)
   : path.join(__dirname, 'tracks.json');
-const AUDIO_ERROR = 'Nao foi possivel carregar o audio do Deezer. Tente novamente em instantes.';
-const SEARCH_ERROR = 'Busca indisponivel: o Deezer nao respondeu. Tente novamente em instantes.';
+const AUDIO_ERROR = 'não foi possível carregar o áudio do deezer. tente novamente em instantes.';
+const SEARCH_ERROR = 'busca indisponível: o deezer não respondeu. tente novamente em instantes.';
 
 app.disable('x-powered-by');
 if (TRUST_PROXY > 0) app.set('trust proxy', TRUST_PROXY);
@@ -40,7 +40,7 @@ function rateLimit(maxPerMin) {
     const entry = rateLimits.get(ip);
     if (entry && now - entry.start < 60000) {
       if (entry.count >= maxPerMin) {
-        return res.status(429).json({ error: 'Muitas requisicoes. Tente novamente em breve.' });
+        return res.status(429).json({ error: 'muitas requisições. tente novamente em breve.' });
       }
       entry.count++;
     } else {
@@ -62,7 +62,7 @@ let tracksData = {};
 // Lanca erro em vez de sair: no /api/reload, um arquivo ausente nao derruba o servidor.
 function loadTracks() {
   if (!fs.existsSync(TRACKS_FILE)) {
-    throw new Error(`${TRACKS_FILE} nao encontrado. Rode "npm run seed" primeiro.`);
+    throw new Error(`${TRACKS_FILE} não encontrado. rode "npm run seed" primeiro.`);
   }
   tracksData = JSON.parse(fs.readFileSync(TRACKS_FILE, 'utf-8'));
   const modes = Object.keys(tracksData);
@@ -218,7 +218,7 @@ app.get('/api/preview', route(async (req, res) => {
   const mode = req.query.mode || 'popular';
   const category = getCategory(mode);
   if (!category) {
-    return res.status(404).json({ error: 'Modo nao encontrado.' });
+    return res.status(404).json({ error: 'modo não encontrado.' });
   }
 
   const now = Date.now();
@@ -261,7 +261,7 @@ app.get('/api/today', (req, res) => {
   const category = getCategory(mode);
 
   if (!category) {
-    return res.status(404).json({ error: 'Modo nao encontrado.' });
+    return res.status(404).json({ error: 'modo não encontrado.' });
   }
 
   const now = Date.now();
@@ -338,7 +338,7 @@ app.get('/api/search', rateLimit(60), route(async (req, res) => {
 
 app.post('/api/reload', (req, res) => {
   if (!RELOAD_SECRET || req.headers['x-reload-secret'] !== RELOAD_SECRET) {
-    return res.status(403).json({ error: 'Nao autorizado.' });
+    return res.status(403).json({ error: 'não autorizado.' });
   }
   try {
     loadTracks();
