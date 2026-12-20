@@ -17,7 +17,7 @@ Jogo diário para quem gosta de música: ouça um trecho e descubra a música do
 ## Stack
 
 - Node.js 18+ e Express 4 (servidor e API)
-- HTML, CSS e JavaScript puro no front (`public/`)
+- HTML, CSS e JavaScript puro no front, em módulos ES (`public/js/`), sem build
 - API pública do Deezer: músicas das playlists, capas, previews de 30 segundos e busca
 
 Projeto pessoal, sem vínculo com o Deezer.

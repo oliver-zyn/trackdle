@@ -36,7 +36,6 @@
         <button
           class="btn-header btn-help"
           id="btn-help"
-          onclick="showHelp()"
           aria-label="como jogar"
         >
           ?
@@ -44,7 +43,6 @@
         <button
           class="btn-header btn-stats hidden"
           id="btn-stats"
-          onclick="showStats()"
           aria-label="estatísticas"
         >
           <svg
@@ -78,7 +76,7 @@
         <div class="error-card">
           <h2>ops!</h2>
           <p id="error-msg">não foi possível carregar a música do dia.</p>
-          <button class="btn-retry" onclick="retryLoad()">
+          <button class="btn-retry" id="btn-retry">
             tentar novamente
           </button>
         </div>
@@ -98,7 +96,6 @@
             <button
               class="btn-play"
               id="btn-play"
-              onclick="togglePlay()"
               aria-label="tocar trecho"
             >
               &#9654;
@@ -111,7 +108,6 @@
               <svg
                 class="volume-icon"
                 id="volume-icon"
-                onclick="toggleMute()"
                 width="16"
                 height="16"
                 viewBox="0 0 24 24"
@@ -130,7 +126,6 @@
                 min="0"
                 max="100"
                 value="80"
-                oninput="setVolume(this.value)"
               />
             </div>
           </div>
@@ -142,7 +137,7 @@
               não foi possível carregar o áudio do deezer. tente novamente em
               instantes.
             </p>
-            <button class="btn-audio-retry" onclick="retryAudio()">
+            <button class="btn-audio-retry" id="btn-audio-retry">
               tentar de novo
             </button>
           </div>
@@ -153,7 +148,6 @@
         <button
           class="btn-see-result hidden"
           id="btn-see-result"
-          onclick="showModal()"
         >
           ver resultado
         </button>
@@ -166,23 +160,19 @@
               type="text"
               placeholder="nome da música ou artista..."
               autocomplete="off"
-              oninput="handleInput(this.value)"
-              onkeydown="handleKey(event)"
-              onfocus="reopenDropdown()"
-              onclick="reopenDropdown()"
             />
             <div class="dropdown hidden" id="dropdown"></div>
           </div>
           <div class="input-row">
-            <button class="btn-skip" onclick="skip()">pular &#8594;</button>
+            <button class="btn-skip" id="btn-skip">pular &#8594;</button>
             <span class="att-left" id="att-left">5 tentativas restantes</span>
           </div>
         </div>
       </div>
     </div>
 
-    <div class="overlay hidden" id="modal" onclick="closeModal(event)">
-      <div class="modal" onclick="event.stopPropagation()">
+    <div class="overlay hidden" id="modal">
+      <div class="modal">
         <img class="modal-cover" id="modal-cover" src="" alt="" />
         <p class="modal-title" id="modal-title"></p>
         <p class="modal-album" id="modal-album"></p>
@@ -207,35 +197,33 @@
           readonly
           aria-labelledby="share-note"
         ></textarea>
-        <button class="btn-share" onclick="share()">
+        <button class="btn-share" id="btn-share">
           compartilhar resultado
         </button>
         <div class="next" id="modal-next"></div>
         <p class="modal-countdown" id="modal-countdown"></p>
-        <button class="btn-close" onclick="hideModal()">fechar</button>
+        <button class="btn-close" id="btn-close-modal">fechar</button>
       </div>
     </div>
 
-    <div class="overlay hidden" id="stats-modal" onclick="closeStats(event)">
-      <div class="modal" onclick="event.stopPropagation()">
+    <div class="overlay hidden" id="stats-modal">
+      <div class="modal">
         <p class="modal-title" style="margin-bottom: 20px">estatísticas</p>
         <div class="stats-grid" id="stats-grid"></div>
         <p class="dist-title">distribuição de tentativas</p>
         <div id="stats-dist"></div>
         <button
           class="btn-close"
+          id="btn-close-stats"
           style="margin-top: 20px"
-          onclick="
-            document.getElementById('stats-modal').classList.add('hidden')
-          "
         >
           fechar
         </button>
       </div>
     </div>
 
-    <div class="overlay hidden" id="help-modal" onclick="closeHelp(event)">
-      <div class="modal" onclick="event.stopPropagation()">
+    <div class="overlay hidden" id="help-modal">
+      <div class="modal">
         <p class="modal-title" style="margin-bottom: 20px">como jogar</p>
         <div class="help-content">
           <p>
@@ -285,10 +273,8 @@
         </div>
         <button
           class="btn-close"
+          id="btn-close-help"
           style="margin-top: 16px"
-          onclick="
-            document.getElementById('help-modal').classList.add('hidden')
-          "
         >
           entendi!
         </button>
@@ -296,6 +282,6 @@
     </div>
 
     <audio id="audio" preload="auto"></audio>
-    <script src="app.js"></script>
+    <script type="module" src="js/main.js"></script>
   </body>
 </html>
