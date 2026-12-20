@@ -91,7 +91,7 @@ function secondsToNextDay(now, start) {
 
 // ---------- musicas ----------
 
-// Mesma regra do normalize() global em public/app.js: mudou um, mude o outro.
+// Mesma regra do normalize() em public/js/normalize.js: mudou um, mude o outro.
 function normalize(s) {
   return (s || '').toLowerCase()
     .replace(/\s*\(.*?\)\s*/g, '')

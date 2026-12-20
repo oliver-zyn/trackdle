@@ -30,5 +30,7 @@ test('todo id usado nos módulos existe no index.html', () => {
 
 test('o normalize e as regras carregam fora do navegador', async () => {
   const { normalize } = await import('../public/js/normalize.js');
+  const { applyResult } = await import('../public/js/rules.js');
+  assert.equal(typeof applyResult, 'function');
   assert.equal(typeof normalize, 'function');
 });
