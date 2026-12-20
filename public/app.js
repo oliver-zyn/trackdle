@@ -322,6 +322,7 @@ const SEARCH_MIN_CHARS = 2;
 const SEARCH_MAX_RESULTS = 5;
 const SEARCH_ERRORS = {
   down: 'busca indisponível: o deezer não respondeu.',
+  generic: 'busca indisponível. tente de novo em instantes.',
   busy: 'muitas buscas seguidas. espere um pouco.',
   offline: 'sem conexão com o servidor.',
 };
@@ -405,7 +406,8 @@ async function searchDeezer(q, seq) {
     const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: controller.signal });
     data = await res.json().catch(() => null);
     if (res.status === 429) error = SEARCH_ERRORS.busy;
-    else if (!res.ok || !Array.isArray(data)) error = SEARCH_ERRORS.down;
+    else if ([502, 503, 504].includes(res.status)) error = SEARCH_ERRORS.down;
+    else if (!res.ok || !Array.isArray(data)) error = SEARCH_ERRORS.generic;
   } catch (err) {
     if (err.name === 'AbortError') return;
     error = SEARCH_ERRORS.offline;
