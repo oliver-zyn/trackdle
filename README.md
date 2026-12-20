@@ -16,7 +16,7 @@ Jogo diário para quem gosta de música: ouça um trecho e descubra a música do
 
 ## Stack
 
-- Node.js 18+ e Express 4 (servidor e API)
+- Node.js 24.12+ e Express 5 (servidor e API), em TypeScript rodado direto pelo Node, sem passo de build
 - HTML, CSS e JavaScript puro no front, em módulos ES (`public/js/`), sem build
 - API pública do Deezer: músicas das playlists, capas, previews de 30 segundos e busca
 
@@ -24,18 +24,18 @@ Projeto pessoal, sem vínculo com o Deezer.
 
 ## Como rodar
 
-Pré-requisito: Node.js 18 ou mais novo.
+Pré-requisito: Node.js 24.12 ou mais novo (a partir dela, rodar `.ts` direto no Node é recurso estável).
 
 ```bash
 npm install
 npm start
 ```
 
-Abra http://localhost:3000. Na primeira vez, o `npm start` roda o seed (`seed.js`), que busca as músicas nas playlists do Deezer e grava o `tracks.json` (leva uns 10 segundos). Para atualizar a lista depois, rode `npm run seed`.
+Abra http://localhost:3000. Na primeira vez, o `npm start` roda o seed (`src/seed.ts`), que busca as músicas nas playlists do Deezer e grava o `tracks.json` (leva uns 10 segundos). Para atualizar a lista depois, rode `npm run seed`.
 
-Os modos ficam em `src/categories.js`: o seed usa as playlists, e o servidor mostra o nome e a descrição de lá. Mudar o texto de um modo não exige rodar o seed de novo. O `id` é a chave do modo no `tracks.json`, no `calendar.json` e no navegador dos jogadores: não mude.
+Os modos ficam em `src/categories.ts`: o seed usa as playlists, e o servidor mostra o nome e a descrição de lá. Mudar o texto de um modo não exige rodar o seed de novo. O `id` é a chave do modo no `tracks.json`, no `calendar.json` e no navegador dos jogadores: não mude.
 
-A música de cada dia fica no `calendar.json`, que o servidor cria e completa na mesma pasta do `tracks.json` (`calendar.js`). A partir da data de virada, o servidor sorteia blocos de 7 dias e mantém sempre de 7 a 13 dias sorteados à frente. Cada volta pelo catálogo de um modo passa por todas as músicas, sem repetir artista em 7 dias. Um seed novo, um reload ou um restart não mudam os dias já sorteados. O seed novo vale a partir do próximo bloco: a música nova entra na volta em andamento, e a que saiu da lista não é mais sorteada, mas continua nos dias já gravados com os dados dela. Se não der para respeitar os 7 dias (um artista com músicas demais no modo, ou poucas músicas sobrando no fim de uma volta depois de um seed novo), o servidor usa a ordem menos ruim e avisa no log. Para trocar a música de um dia já sorteado, pare o servidor, edite o `calendar.json` e suba de novo: o reload relê o `tracks.json`, não o calendário. Para conferir as regras contra um `tracks.json`, simulando dois anos de jogo:
+A música de cada dia fica no `calendar.json`, que o servidor cria e completa na mesma pasta do `tracks.json` (`src/calendar.ts`). A partir da data de virada, o servidor sorteia blocos de 7 dias e mantém sempre de 7 a 13 dias sorteados à frente. Cada volta pelo catálogo de um modo passa por todas as músicas, sem repetir artista em 7 dias. Um seed novo, um reload ou um restart não mudam os dias já sorteados. O seed novo vale a partir do próximo bloco: a música nova entra na volta em andamento, e a que saiu da lista não é mais sorteada, mas continua nos dias já gravados com os dados dela. Se não der para respeitar os 7 dias (um artista com músicas demais no modo, ou poucas músicas sobrando no fim de uma volta depois de um seed novo), o servidor usa a ordem menos ruim e avisa no log. Para trocar a música de um dia já sorteado, pare o servidor, edite o `calendar.json` e suba de novo: o reload relê o `tracks.json`, não o calendário. Para conferir as regras contra um `tracks.json`, simulando dois anos de jogo:
 
 ```bash
 npm run conferir -- --tracks tracks.json
@@ -53,6 +53,29 @@ Variáveis de ambiente (todas opcionais):
 | `CALENDAR_START` | Data em que começam o calendário embaralhado e a virada à meia-noite de Brasília (padrão `2027-01-12`). Só vale quando o `calendar.json` é criado; depois, vale a data gravada nele. No primeiro deploy depois dessa data, use uma data futura, senão a música do dia em andamento muda. |
 
 Se o Deezer não responder, o jogo continua aberto e avisa no player e na busca; o botão "tentar de novo" recarrega o áudio.
+
+## Como testar
+
+```bash
+npm test        # testes automáticos (node:test, sem dependência nova)
+npm run check   # tipos do servidor e do front (tsc, sem gerar arquivos)
+```
+
+Os testes ficam em `tests/` e levam poucos segundos (testado no Node 24). Não usam a internet nem os arquivos de produção: rodam com uma lista de músicas inventada, um calendário numa pasta temporária e um Deezer falso, e qualquer outro endereço falha na hora. Cobrem:
+
+- a normalização dos títulos ("ao vivo", remaster, "feat.", " - "), num módulo só para o servidor e o navegador (`public/js/normalize.js`);
+- o relógio do jogo e a virada à meia-noite de Brasília, com o último dia antigo de 27 h;
+- as regras do calendário em 2 anos simulados (o mesmo `npm run conferir`);
+- as rotas da API: preview de hoje e de ontem, `Range` (206 e 416), modo inválido (como `__proto__`), busca sem repetidos, limite de buscas e reload;
+- o front: sequência, palpite e texto de compartilhar, o HTML sem atributos `on*` e os módulos servidos pelo app.
+
+O código do servidor fica em `src/`, em TypeScript, e o Node roda os `.ts` direto: o TypeScript só remove as anotações de tipo, então o `tsconfig.json` aceita apenas a sintaxe que some sem tradução (nada de `enum` ou `namespace`). O `typescript` e os `@types` são só de desenvolvimento, para o `npm run check`. Os módulos:
+
+- `src/server.ts`: ponto de entrada (`npm start`). Lê o ambiente (`src/config.ts`), carrega o `tracks.json` (`src/tracks.ts`), cria o calendário e chama o `listen`;
+- `src/app.ts`: cria o app Express sem abrir porta nem ler arquivos, com as rotas, os caches e a manutenção de hora em hora. Por isso os testes conseguem usá-lo direto;
+- `src/calendar.ts`: relógio do jogo e calendário da música do dia;
+- `src/deezer.ts`, `src/search.ts`, `src/audio.ts` e `src/modes.ts`: cliente do Deezer, busca sem repetidos, áudio com `Range` e validação do modo;
+- `src/seed.ts` e `src/categories.ts`: o seed e os modos do jogo.
 
 ## Deploy
 

@@ -4,7 +4,7 @@ import {
   alreadyTried, applyResult, currentStreak, dayTime, emptyStats, formatRemaining,
   judgeGuess, prevDay, resultLabel, shareText,
 } from '../public/js/rules.js';
-import { normalize, trackKey } from '../public/js/normalize.js';
+import { trackKey } from '../public/js/normalize.js';
 
 const stats = extra => ({ ...emptyStats(), ...extra });
 const win = (s, day, guessCount = 1) => applyResult(s, { day, won: true, guessCount });
@@ -76,12 +76,7 @@ test('palpite repetido: conta pela música, ignora os pulados', () => {
   assert.equal(alreadyTried({ title: 'Song', artist: 'B' }, guesses), false);
 });
 
-test('normalize: os mesmos casos do servidor', () => {
-  for (const [from, to] of [
-    ['Dona (Ao Vivo)', 'dona'], ['Dona - Ao Vivo', 'dona'], ['Song feat. Someone', 'song'],
-    ['Song ft. Someone', 'song'], ['  Hello  ', 'hello'], ['Ob-La-Di, Ob-La-Da', 'ob-la-di, ob-la-da'],
-    ['Left Behind', 'left behind'], [null, ''], [undefined, ''],
-  ]) assert.equal(normalize(from), to, String(from));
+test('chave da música: a mesma do /api/search', () => {
   assert.equal(trackKey('Dona (Ao Vivo)', 'Roupa Nova'), 'dona|roupa nova');
 });
 

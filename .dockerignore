@@ -1,10 +1,7 @@
 # So entra na imagem o que o Dockerfile copia. Ficam de fora node_modules,
-# tracks.json, .git, .env, docs e o resto.
+# tracks.json, .git, .env, docs, tests, scripts e o resto.
 *
 !package.json
 !package-lock.json
-!server.js
-!seed.js
-!calendar.js
 !src/
 !public/

@@ -12,7 +12,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
-COPY server.js seed.js calendar.js ./
+# O Node 24 roda os .ts direto (sem build): o src/ entra como esta no repo.
 COPY src ./src
 COPY public ./public
 
@@ -25,4 +25,4 @@ EXPOSE 3000
 
 # Com o tracks.json valido, o seed sai na hora, sem rede e sem gravar nada. O
 # exec deixa o node como PID 1, para ele receber o SIGTERM do docker stop.
-CMD ["sh", "-c", "node seed.js --if-missing && exec node server.js"]
+CMD ["sh", "-c", "node src/seed.ts --if-missing && exec node src/server.ts"]

@@ -1,0 +1,40 @@
+# Verificacao de todo pull request: sintaxe (npm run check) e testes (npm test).
+#
+# O repo e publico e este workflow roda o codigo de qualquer PR, entao o job
+# nao tem nada a perder: so pull_request (nunca pull_request_target), token so
+# de leitura e fora do .git, nenhum segredo, nenhum environment, nenhum build de
+# imagem nem deploy. As actions ficam presas pelo sha do commit (versao no
+# comentario), para uma tag trocada nao mudar o que roda aqui.
+#
+# O workflow_call deixa o deploy.yml rodar a mesma verificacao antes do build.
+name: ci
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Um PR com varios pushes seguidos so testa o ultimo. Chamado pelo deploy,
+    # o grupo e o commit, e nada e cancelado.
+    concurrency:
+      group: ci-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24 # o mesmo da imagem (node:24-alpine)
+          package-manager-cache: false
+
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm test
