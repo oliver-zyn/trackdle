@@ -329,6 +329,9 @@ let debounceTimer = null;
 let searchController = null;
 // A lista vale so para o texto em searchQuery. searchState: idle, loading, results, empty ou error.
 let searchQuery = '', searchState = 'idle', searchError = '', searchSeq = 0;
+// O jogador fechou a lista (Esc, clique fora ou envio): a resposta que chegar depois
+// so atualiza o conteudo, sem abrir por cima do jogo. Digitar ou voltar ao campo reabre.
+let dropdownClosedByPlayer = false;
 
 // Mesma regra do normalize() do server.js: mudou um, mude o outro.
 function normalize(s) {
@@ -368,6 +371,7 @@ function resetSearch() {
 }
 
 function handleInput(val) {
+  dropdownClosedByPlayer = false;
   const key = searchKey(val);
   // So mudou espaco ou maiuscula: a lista atual continua valendo.
   if (searchState !== 'idle' && key === searchQuery) { showDropdown(); return; }
@@ -463,7 +467,7 @@ function renderDropdown() {
 }
 
 function showDropdown() {
-  if (searchState === 'idle') return;
+  if (searchState === 'idle' || dropdownClosedByPlayer) return;
   document.getElementById('dropdown').classList.remove('hidden');
   placeDropdown();
 }
@@ -472,8 +476,15 @@ function hideDropdown() {
   document.getElementById('dropdown').classList.add('hidden');
 }
 
+// Fechada pelo jogador: so reabre quando ele digita ou volta ao campo.
+function closeDropdown() {
+  dropdownClosedByPlayer = true;
+  hideDropdown();
+}
+
 // Ao voltar para o campo, mostra de novo a lista do texto que esta nele.
 function reopenDropdown() {
+  dropdownClosedByPlayer = false;
   if (searchState !== 'idle' && searchQuery === currentSearchKey()) showDropdown();
 }
 
@@ -548,6 +559,8 @@ function handleKey(e) {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     if (!current) return;
     e.preventDefault();
+    // Seta no campo e pedido do jogador: reabre a lista que ele fechou.
+    dropdownClosedByPlayer = false;
     showDropdown();
     moveHighlight(e.key === 'ArrowDown' ? 1 : -1);
   } else if (e.key === 'Enter') {
@@ -556,13 +569,13 @@ function handleKey(e) {
     if (!current || !open) return;
     pickSuggestion(activeIdx >= 0 ? activeIdx : 0);
   } else if (e.key === 'Escape') {
-    hideDropdown();
+    closeDropdown();
   }
 }
 
 document.addEventListener('click', e => {
   // composedPath: o botao clicado pode ja ter saido da pagina (ex.: "tentar de novo").
-  if (!e.composedPath().some(el => el.classList?.contains('input-wrap'))) hideDropdown();
+  if (!e.composedPath().some(el => el.classList?.contains('input-wrap'))) closeDropdown();
 });
 
 function commitGuess(idx) {
@@ -577,6 +590,7 @@ function commitGuess(idx) {
 
   document.getElementById('ginput').value = '';
   resetSearch();
+  dropdownClosedByPlayer = true;
   stopAudio(); renderPips(true); addGuessRow(guesses[guesses.length-1], true); updateAttLeft();
 
   if (correct) {
