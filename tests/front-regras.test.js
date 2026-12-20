@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  alreadyTried, applyResult, currentStreak, dayTime, emptyStats, formatRemaining,
+  AUDIO_SECS, alreadyTried, applyResult, currentStreak, dayTime, emptyStats, formatRemaining,
   judgeGuess, prevDay, resultLabel, shareText,
 } from '../public/js/rules.js';
 import { trackKey } from '../public/js/normalize.js';
@@ -98,4 +98,9 @@ test('contagem até a próxima música e rótulo dos modos', () => {
   assert.equal(formatRemaining(0), null);
   assert.equal(formatRemaining(NaN), null);
   assert.equal(resultLabel('Rock', 'lost'), 'Rock, errou hoje');
+});
+
+// O README promete estes tempos; o ultimo e o do trecho completo, no fim da rodada.
+test('duração do trecho a cada tentativa', () => {
+  assert.deepEqual(AUDIO_SECS, [1, 2, 5, 10, 16, 30]);
 });

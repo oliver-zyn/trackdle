@@ -500,7 +500,7 @@ body {
 .ginput::placeholder {
   color: rgba(245, 240, 232, 0.22);
 }
-/* Abre acima do campo; o app.js passa para baixo (.below) quando nao cabe. */
+/* Abre acima do campo; o js/search.js passa para baixo (.below) quando nao cabe. */
 .dropdown {
   position: absolute;
   bottom: calc(100% + 4px);
