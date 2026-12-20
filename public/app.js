@@ -451,6 +451,8 @@ function renderDropdown() {
       const tried = alreadyTried(s);
       const btn = document.createElement('button');
       btn.type = 'button';
+      // Fora do Tab: o foco fica no campo e as setas navegam; o Tab vai direto ao "pular".
+      btn.tabIndex = -1;
       btn.className = 'sug-item' + (i === activeIdx ? ' active' : '');
       // aria-disabled em vez de disabled: o toque ainda chega aqui, mostra o aviso
       // e nao tira o foco do campo (o teclado do celular nao fecha).
