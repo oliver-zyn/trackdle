@@ -487,41 +487,71 @@ body {
 .ginput::placeholder {
   color: rgba(245, 240, 232, 0.22);
 }
+/* Abre acima do campo; o app.js passa para baixo (.below) quando nao cabe. */
 .dropdown {
   position: absolute;
-  top: calc(100% + 4px);
+  bottom: calc(100% + 4px);
   left: 0;
   right: 0;
   background: #1c1a16;
   border: 1px solid rgba(255, 255, 255, 0.11);
   border-radius: 10px;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   z-index: 50;
   box-shadow: 0 14px 44px rgba(0, 0, 0, 0.75);
 }
+.dropdown.below {
+  bottom: auto;
+  top: calc(100% + 4px);
+}
 .sug-item {
-  padding: 11px 16px;
-  cursor: pointer;
-  font-size: 13px;
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 7px 16px;
+  background: none;
+  border: 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
   transition: background 0.12s;
+}
+.sug-item span {
+  display: block;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.sug-item:last-child {
-  border-bottom: none;
-}
-.sug-item:hover,
+.sug-item:hover:not([aria-disabled="true"]),
 .sug-item.active {
   background: rgba(232, 160, 32, 0.14);
+}
+.sug-item:focus-visible {
+  outline: 1px solid var(--amber);
+  outline-offset: -1px;
+}
+.sug-item[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 .sug-album {
   color: var(--amber);
 }
 .sug-artist {
-  color: rgba(245, 240, 232, 0.4);
-  margin-left: 8px;
+  font-size: 11px;
+  color: rgba(245, 240, 232, 0.58);
+}
+.sug-hint {
+  padding: 8px 16px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: rgba(245, 240, 232, 0.58);
 }
 .sug-loading {
   padding: 12px 16px;

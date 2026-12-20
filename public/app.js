@@ -444,12 +444,20 @@ function renderDropdown() {
   } else {
     drop.innerHTML = '';
     sugs.forEach((s, i) => {
-      const d = document.createElement('div');
-      d.className = 'sug-item' + (i === activeIdx ? ' active' : '');
-      d.innerHTML = `<span class="sug-album">${esc(s.title)}</span><span class="sug-artist">\u2014 ${esc(s.artist)}</span>`;
-      d.onclick = () => pickSuggestion(i);
-      drop.appendChild(d);
+      const tried = alreadyTried(s);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sug-item' + (i === activeIdx ? ' active' : '');
+      // aria-disabled em vez de disabled: o toque ainda chega aqui, mostra o aviso
+      // e nao tira o foco do campo (o teclado do celular nao fecha).
+      if (tried) btn.setAttribute('aria-disabled', 'true');
+      btn.innerHTML = `<span class="sug-album">${esc(s.title)}</span>` +
+        `<span class="sug-artist">${esc(s.artist)}${tried ? ' \u00B7 você já tentou essa' : ''}</span>`;
+      btn.onclick = () => pickSuggestion(i);
+      drop.appendChild(btn);
     });
+    drop.insertAdjacentHTML('beforeend',
+      '<div class="sug-hint">enter escolhe a primeira \u00B7 \u2191 \u2193 para navegar</div>');
   }
   showDropdown();
 }
@@ -457,10 +465,74 @@ function renderDropdown() {
 function showDropdown() {
   if (searchState === 'idle') return;
   document.getElementById('dropdown').classList.remove('hidden');
+  placeDropdown();
 }
 
 function hideDropdown() {
   document.getElementById('dropdown').classList.add('hidden');
+}
+
+// Ao voltar para o campo, mostra de novo a lista do texto que esta nele.
+function reopenDropdown() {
+  if (searchState !== 'idle' && searchQuery === currentSearchKey()) showDropdown();
+}
+
+// Abre a lista do lado em que ela cabe inteira na area visivel (o visualViewport
+// desconta o teclado do celular): acima; senao, abaixo; senao, no lado maior,
+// com a altura limitada e rolagem por dentro.
+function placeDropdown() {
+  const drop = document.getElementById('dropdown');
+  if (drop.classList.contains('hidden')) return;
+  const vv = window.visualViewport;
+  const viewTop = vv ? vv.offsetTop : 0;
+  const viewHeight = vv ? vv.height : window.innerHeight;
+  const field = document.getElementById('ginput').getBoundingClientRect();
+  const above = field.top - viewTop;
+  const below = viewTop + viewHeight - field.bottom;
+  drop.classList.remove('below');
+  drop.style.maxHeight = '';
+  const need = drop.offsetHeight + 8;
+  if (above >= need) return;
+  if (below >= need) { drop.classList.add('below'); return; }
+  if (below > above) drop.classList.add('below');
+  drop.style.maxHeight = `${Math.max(Math.max(above, below) - 8, 0)}px`;
+}
+
+let placeFrame = 0;
+function schedulePlaceDropdown() {
+  if (placeFrame) return;
+  placeFrame = requestAnimationFrame(() => { placeFrame = 0; placeDropdown(); });
+}
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', schedulePlaceDropdown);
+  window.visualViewport.addEventListener('scroll', schedulePlaceDropdown);
+}
+window.addEventListener('resize', schedulePlaceDropdown);
+window.addEventListener('scroll', schedulePlaceDropdown, { passive: true });
+
+// Tocar na lista nao tira o foco do campo (o teclado do celular continua aberto).
+document.getElementById('dropdown').addEventListener('mousedown', e => e.preventDefault());
+
+// Destaca o item sem redesenhar a lista e o mantem visivel quando ela rola por dentro.
+function highlightSuggestion() {
+  const drop = document.getElementById('dropdown');
+  const items = drop.querySelectorAll('.sug-item');
+  items.forEach((el, i) => el.classList.toggle('active', i === activeIdx));
+  const el = items[activeIdx];
+  if (!el) return;
+  if (el.offsetTop < drop.scrollTop) drop.scrollTop = el.offsetTop;
+  else if (el.offsetTop + el.offsetHeight > drop.scrollTop + drop.clientHeight) {
+    drop.scrollTop = el.offsetTop + el.offsetHeight - drop.clientHeight;
+  }
+}
+
+// Setas pulam as musicas ja tentadas; acima da primeira, nada fica destacado.
+function moveHighlight(dir) {
+  let i = activeIdx + dir;
+  while (i >= 0 && i < sugs.length && alreadyTried(sugs[i])) i += dir;
+  if (i >= sugs.length) return;
+  activeIdx = Math.max(i, -1);
+  highlightSuggestion();
 }
 
 // Clique ou Enter: so vale para a lista do texto que esta no campo agora.
@@ -473,10 +545,11 @@ function handleKey(e) {
   if (e.isComposing) return;
   const current = searchState === 'results' && searchQuery === currentSearchKey();
   const open = !document.getElementById('dropdown').classList.contains('hidden');
-  if (e.key === 'ArrowDown' && current) {
-    e.preventDefault(); activeIdx = Math.min(activeIdx+1, sugs.length-1); renderDropdown();
-  } else if (e.key === 'ArrowUp' && current) {
-    e.preventDefault(); activeIdx = Math.max(activeIdx-1, -1); renderDropdown();
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (!current) return;
+    e.preventDefault();
+    showDropdown();
+    moveHighlight(e.key === 'ArrowDown' ? 1 : -1);
   } else if (e.key === 'Enter') {
     e.preventDefault();
     // Carregando, erro, lista fechada ou de outro texto: nao envia nada.
