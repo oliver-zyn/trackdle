@@ -1,7 +1,8 @@
 # Build da imagem, push no GHCR e deploy na VPS por SSH (app apps/trackdle do
 # repo infra), a cada push na master. Baseado em templates/github/deploy.yml do
 # infra; as novas tentativas do SSH daqui sao mais estritas que as do modelo (so
-# repetem quando a conexao nao abriu) e nao mostram dados do servidor no log.
+# repetem quando a conexao nao abriu), e as mensagens do proprio ssh saem sem o
+# endereco do servidor (a saida do bin/deploy aparece como vem).
 #
 # O repo e publico: o workflow nunca roda em pull_request, e nenhum dado do
 # servidor fica aqui. Segredos do ambiente "producao" (Settings > Environments):
@@ -74,7 +75,7 @@ jobs:
     # O deploy leva ate uns 15 min no pior caso: a trava do servidor espera ate
     # 10 min por outro deploy (de qualquer app), e o deploy em si leva uns 5 (pull,
     # healthcheck de 90 s e, se falhar, a volta para a tag anterior). As tentativas
-    # que nao conectam somam menos de 3 min. Se o tempo estourar, o deploy no
+    # que nao conectam somam uns 4 min. Se o tempo estourar, o deploy no
     # servidor vai ate o fim do mesmo jeito; so o job fica vermelho.
     timeout-minutes: 20
     steps:
@@ -115,7 +116,9 @@ jobs:
           # - conexao que caiu depois de o comando comecar: o deploy vai ate o fim
           #   no servidor, e repetir poderia subir de novo uma imagem que ja falhou
           #   e voltou para a tag anterior.
-          espera=(0 30 60)
+          # Esperas de 60 e 120 s: as 3 tentativas cobrem uns 4 min de rede ruim
+          # (a falha de 20/12/2026 durou mais de 2 min).
+          espera=(0 60 120)
           for tentativa in 1 2 3; do
             log="$RUNNER_TEMP/ssh-$tentativa.log"
             rc=0
@@ -127,7 +130,7 @@ jobs:
             mostrar_ssh "$log"
             if [ "$rc" -ne 255 ]; then exit "$rc"; fi
             if grep -q '^Authenticated to' "$log"; then
-              echo "::error::a conexao caiu depois de o deploy comecar; o servidor vai ate o fim sozinho. Confira o deploys.log da VPS antes de publicar de novo"
+              echo "::error::o ssh saiu com 255 depois de autenticar: o deploy pode ter comecado e, se comecou, vai ate o fim no servidor. Antes de publicar de novo, confira o deploys.log da VPS; se nao houver linha nova, confira o app (falha no pull ou na volta nao deixa linha)"
               exit 255
             fi
             if grep -qE 'Host key verification failed|Permission denied' "$log"; then
