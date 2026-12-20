@@ -5,9 +5,13 @@
 //
 // Antes da data de virada (start), vale a regra antiga: tracks[dias % total],
 // com o dia virando a meia-noite UTC. Os dias que ainda vao sair pela regra
-// antiga sao gravados na criacao do arquivo, com a lista daquele momento.
+// antiga (e os 30 dias antes da virada) sao gravados na criacao do arquivo,
+// com a lista daquele momento.
 // A partir da virada, cada volta do catalogo e embaralhada sem repetir artista
 // em 7 dias, e o dia vira a meia-noite de Brasilia (UTC-3, sem horario de verao).
+// O sorteio e feito em blocos de 7 dias, com 7 a 13 dias gravados a frente:
+// um seed novo muda a volta atual a partir do proximo bloco, sem mexer nos
+// dias ja gravados.
 //
 // Na troca, o ultimo dia antigo dura 27 h (da meia-noite UTC ate a meia-noite
 // de Brasilia do dia seguinte): as datas seguem consecutivas, sem dia pulado
@@ -32,8 +36,11 @@ const ARTIST_GAP = 7;
 // Entre duas voltas, a mesma musica fica pelo menos 30 dias longe (ou meia
 // volta, se o catalogo for pequeno).
 const SONG_GAP = 30;
-// Quantos dias ficam sorteados a frente de hoje (sempre mais de 1 ano).
-const HORIZON_DAYS = 400;
+// O sorteio e feito em blocos de 7 dias, sempre com pelo menos 7 dias a frente
+// de hoje. So o que ja esta sorteado fica fixo: um seed novo entra no proximo
+// bloco (musica nova na volta atual, musica que saiu da lista fora dela).
+const BLOCK_DAYS = 7;
+const AHEAD_DAYS = 7;
 const MAX_ATTEMPTS = 300;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -56,6 +63,10 @@ function isDay(s) {
 
 function addDays(day, n) {
   return toDay(dayMs(day) + n * DAY_MS);
+}
+
+function daysBetween(a, b) {
+  return Math.round((dayMs(b) - dayMs(a)) / DAY_MS);
 }
 
 // ---------- relogio do jogo ----------
@@ -103,6 +114,22 @@ function artistKeys(artist) {
     .map(p => p.trim())
     .filter(p => p.length > 1);
   return parts.length ? [...new Set(parts)] : [base];
+}
+
+// Convidado no titulo ("Musica (feat. X)", "Musica (with X)", "Musica ft. X").
+function featuredIn(title) {
+  const m = String(title || '').match(
+    /[([]\s*(?:feat\.?|ft\.?|featuring|with|part\.?|participacao(?: especial)?(?: de)?|participação(?: especial)?(?: de)?)\s+([^)\]]+)[)\]]|\s(?:feat\.?|ft\.?|featuring)\s+(.+)$/i
+  );
+  return m ? (m[1] || m[2] || '').trim() : '';
+}
+
+// Todos os artistas de uma musica: o principal (com duplas separadas) e os
+// convidados do titulo. Qualquer um deles conta para a regra dos 7 dias.
+function artistsOf(t) {
+  const main = artistKeys(t?.artist);
+  const guest = featuredIn(t?.title);
+  return guest ? [...new Set([...main, ...artistKeys(guest)])] : main;
 }
 
 // Uma musica por chave (titulo e artista normalizados), na ordem da lista.
@@ -237,11 +264,11 @@ function tryOrder(items, history, songGap, random, relaxed) {
   return out;
 }
 
-// Ordena o catalogo inteiro (uma volta) respeitando os dias anteriores.
-function orderCycle(catalog, history, seedText) {
-  const items = catalog.map(track => ({ track, key: songKey(track), artists: artistKeys(track.artist) }));
-  const hist = history.map(e => (e ? { key: songKey(e), artists: artistKeys(e.artist) } : null));
-  const songGap = songGapFor(items.length);
+// Ordena as musicas que faltam na volta, respeitando os dias anteriores.
+// songGap: distancia minima para a mesma musica (padrao: pelo tamanho da lista).
+function orderCycle(catalog, history, seedText, songGap = songGapFor(catalog.length)) {
+  const items = catalog.map(track => ({ track, key: songKey(track), artists: artistsOf(track) }));
+  const hist = history.map(e => (e ? { key: songKey(e), artists: artistsOf(e) } : null));
   // Se um artista tem musicas demais para caber a cada 7 dias, nem tenta: as
   // 300 tentativas so travariam o servidor por segundos.
   const perArtist = new Map();
@@ -407,7 +434,7 @@ class Calendar {
     this.byDay.get(mode).set(entry.day, entry);
   }
 
-  // Garante o modo sorteado ate mais de 1 ano a frente, em voltas inteiras.
+  // Garante o modo sorteado ate pelo menos 7 dias a frente, em blocos de 7.
   extend(mode, tracks, now) {
     const start = this.start;
     const today = this.gameDay(now);
@@ -422,36 +449,61 @@ class Calendar {
       this.byDay.set(mode, new Map());
       changed = true;
       // Antes da virada, grava os dias que ainda saem pela regra antiga (desde
-      // ontem, que o /api/preview ainda aceita), com a lista de agora.
-      for (let d = addDays(today, -1); d < start; d = addDays(d, 1)) this.push(mode, legacyEntry(d, tracks));
+      // ontem, que o /api/preview ainda aceita), com a lista de agora. Grava
+      // tambem os 30 dias antes da virada, que o primeiro sorteio usa para nao
+      // repetir musica: assim um seed novo antes da virada nao muda esse passado.
+      // Arquivo criado depois da virada: so esses 30 dias, e o sorteio refaz
+      // tudo desde a virada.
+      const pinFrom = [addDays(today, -1), addDays(start, -SONG_GAP)].sort()[0];
+      for (let d = pinFrom; d < start; d = addDays(d, 1)) this.push(mode, legacyEntry(d, tracks));
     }
 
     const catalog = catalogOf(tracks);
-    const until = addDays(today > start ? today : start, HORIZON_DAYS);
-    for (;;) {
+    const need = addDays(today, AHEAD_DAYS);
+    while (!list.length || list[list.length - 1].day < need) {
       const last = list[list.length - 1];
-      // Sem nada gravado (modo novo ou arquivo refeito depois da virada), o
-      // sorteio comeca na virada, como no arquivo original.
+      // Depois do ultimo dia gravado (na primeira vez, a vespera da virada).
       const first = last ? addDays(last.day, 1) : start;
-      if (first > until) break;
       if (!catalog.length) {
         this.log.error(`calendário: modo "${mode}" sem músicas na lista; não dá para sortear a partir de ${first}.`);
         break;
       }
-
-      const history = [];
-      for (let i = SONG_GAP; i >= 1; i--) history.push(this.entry(mode, addDays(first, -i), tracks));
-      const { order, relaxed } = orderCycle(catalog, history, `${mode}|${first}`);
-      if (relaxed) {
-        this.log.warn(`calendário: modo "${mode}", volta a partir de ${first}: não deu para evitar artista repetido em 7 dias em todos os dias.`);
-      }
-      // O "#numero" continua do ultimo dia antigo.
-      const number = (last || legacyEntry(addDays(start, -1), tracks)).number + 1;
-      const cycle = (last ? last.cycle : 0) + 1;
-      order.forEach((t, i) => this.push(mode, makeEntry(addDays(first, i), number + i, cycle, t)));
+      this.fillBlock(mode, list, catalog, tracks, first);
       changed = true;
     }
     return changed;
+  }
+
+  // Sorteia os 7 dias a partir de "first". Continua a volta atual com o que
+  // falta dela na lista de agora; quando a volta acaba, comeca outra.
+  fillBlock(mode, list, catalog, tracks, first) {
+    const blockEnd = addDays(first, BLOCK_DAYS - 1);
+    let day = first;
+    while (day <= blockEnd) {
+      const last = list[list.length - 1];
+      let cycle = last && last.cycle > 0 ? last.cycle : 0;
+      const played = new Set();
+      if (cycle) {
+        for (let i = list.length - 1; i >= 0 && list[i].cycle === cycle; i--) played.add(songKey(list[i]));
+      }
+      let pool = catalog.filter(t => !played.has(songKey(t)));
+      if (!cycle || !pool.length) {
+        cycle += 1;
+        pool = catalog;
+      }
+
+      const history = [];
+      for (let i = SONG_GAP; i >= 1; i--) history.push(this.entry(mode, addDays(day, -i), tracks));
+      const { order, relaxed } = orderCycle(pool, history, `${mode}|${day}`, songGapFor(catalog.length));
+      if (relaxed) {
+        this.log.warn(`calendário: modo "${mode}", a partir de ${day}: não deu para evitar artista repetido em 7 dias em todos os dias.`);
+      }
+      // O "#numero" continua do dia anterior (na virada, do ultimo dia antigo).
+      const number = (last || legacyEntry(addDays(this.start, -1), tracks)).number + 1;
+      const take = order.slice(0, daysBetween(day, blockEnd) + 1);
+      take.forEach((t, i) => this.push(mode, makeEntry(addDays(day, i), number + i, cycle, t)));
+      day = addDays(day, take.length);
+    }
   }
 
   // Grava num temporario, forca a escrita no disco e renomeia, para nunca
@@ -487,7 +539,10 @@ module.exports = {
   Calendar,
   ARTIST_GAP,
   DEFAULT_START,
-  HORIZON_DAYS,
+  AHEAD_DAYS,
+  BLOCK_DAYS,
+  artistsOf,
+  featuredIn,
   addDays,
   artistKeys,
   catalogOf,
