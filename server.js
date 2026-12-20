@@ -1,7 +1,9 @@
+const crypto = require('crypto');
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const { Calendar, DEFAULT_START, addDays, normalize } = require('./calendar');
+const { CATEGORIES } = require('./src/categories');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -134,15 +136,22 @@ async function deezer(pathAndQuery) {
 
 app.use(express.static(path.join(__dirname, 'public')));
 
+// Nome e descricao vem do src/categories.js; o tracks.json guarda os da epoca do seed.
+// Um modo que so existe no tracks.json continua com os textos dele.
+const CATEGORY_TEXTS = new Map(CATEGORIES.map(c => [c.id, c]));
+
 app.get('/api/modes', (req, res) => {
   const modes = Object.entries(tracksData)
-    .filter(([, cat]) => cat.tracks.length > 0)
-    .map(([id, cat]) => ({
-      id,
-      name: cat.name,
-      description: cat.description,
-      count: cat.tracks.length,
-    }));
+    .filter(([, cat]) => Array.isArray(cat?.tracks) && cat.tracks.length > 0)
+    .map(([id, cat]) => {
+      const texts = CATEGORY_TEXTS.get(id);
+      return {
+        id,
+        name: texts?.name ?? cat.name,
+        description: texts?.description ?? cat.description,
+        count: cat.tracks.length,
+      };
+    });
   res.json(modes);
 });
 
@@ -345,8 +354,17 @@ app.get('/api/search', rateLimit(60), route(async (req, res) => {
   }
 }));
 
+// Compara o segredo em tempo constante. Os dois lados viram sha256 (32 bytes), porque
+// o timingSafeEqual exige o mesmo tamanho e o tamanho do segredo tambem nao deve vazar.
+function sameSecret(given, expected) {
+  if (typeof given !== 'string' || !expected) return false;
+  const a = crypto.createHash('sha256').update(given).digest();
+  const b = crypto.createHash('sha256').update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
 app.post('/api/reload', (req, res) => {
-  if (!RELOAD_SECRET || req.headers['x-reload-secret'] !== RELOAD_SECRET) {
+  if (!sameSecret(req.headers['x-reload-secret'], RELOAD_SECRET)) {
     return res.status(403).json({ error: 'não autorizado.' });
   }
   try {
