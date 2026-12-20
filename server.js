@@ -284,8 +284,30 @@ app.get('/api/today', (req, res) => {
 
 const searchCache = new Map();
 const SEARCH_CACHE_TTL = 600000;
+const SEARCH_MAX_RESULTS = 5;
+// O Deezer devolve varias copias da mesma faixa: pede mais para sobrarem 5 diferentes.
+const SEARCH_DEEZER_LIMIT = 25;
+
+// Junta as copias da mesma musica pela chave do jogo (titulo e artista normalizados).
+// Fica a primeira na ordem do Deezer, com o titulo dela.
+function uniqueTracks(list, max) {
+  const seen = new Set();
+  const results = [];
+  for (const t of Array.isArray(list) ? list : []) {
+    const title = typeof t?.title === 'string' ? t.title : '';
+    const artist = typeof t?.artist?.name === 'string' ? t.artist.name : '';
+    if (!title) continue;
+    const key = `${normalize(title)}|${normalize(artist)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    results.push({ title, artist });
+    if (results.length >= max) break;
+  }
+  return results;
+}
 
 app.get('/api/search', rateLimit(60), route(async (req, res) => {
+  // O q pode vir como array ou objeto (?q=a&q=b, ?q[x]=1): so texto vale.
   const q = (typeof req.query.q === 'string' ? req.query.q : '').trim().toLowerCase();
   if (q.length < 2) return res.json([]);
 
@@ -295,11 +317,8 @@ app.get('/api/search', rateLimit(60), route(async (req, res) => {
   }
 
   try {
-    const data = await deezer(`/search/track?q=${encodeURIComponent(q)}&limit=6`);
-    const results = (data.data || []).map(t => ({
-      title: t.title,
-      artist: t.artist?.name || '',
-    }));
+    const data = await deezer(`/search/track?q=${encodeURIComponent(q)}&limit=${SEARCH_DEEZER_LIMIT}`);
+    const results = uniqueTracks(data.data, SEARCH_MAX_RESULTS);
 
     searchCache.set(q, { data: results, ts: Date.now() });
 
@@ -312,7 +331,7 @@ app.get('/api/search', rateLimit(60), route(async (req, res) => {
 
     res.json(results);
   } catch (err) {
-    console.warn(`Deezer: busca "${q}" falhou (${err.message})`);
+    console.warn(`Deezer: busca ${JSON.stringify(q)} falhou (${err.message})`);
     res.status(502).json({ error: SEARCH_ERROR });
   }
 }));
