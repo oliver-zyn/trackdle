@@ -3,15 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TRACKDLE - Adivinhe a musica do dia</title>
+    <title>TRACKDLE - Adivinhe a música do dia</title>
     <meta
       name="description"
-      content="Adivinhe a musica pelo trecho de audio. Um novo desafio musical por dia!"
+      content="Adivinhe a música pelo trecho de áudio. Um novo desafio musical por dia!"
     />
     <meta property="og:title" content="TRACKDLE" />
     <meta
       property="og:description"
-      content="Adivinhe a musica do dia pelo trecho de audio!"
+      content="Adivinhe a música do dia pelo trecho de áudio!"
     />
     <meta property="og:type" content="website" />
     <meta name="theme-color" content="#E8A020" />
@@ -32,12 +32,12 @@
       <div class="logo">
         <span class="logo-disc">&#9673;</span>
         <h1>TRACKDLE</h1>
-        <p id="logo-sub">carregando musica do dia...</p>
+        <p id="logo-sub">carregando música do dia...</p>
         <button
           class="btn-header btn-help"
           id="btn-help"
           onclick="showHelp()"
-          aria-label="Como jogar"
+          aria-label="como jogar"
         >
           ?
         </button>
@@ -45,7 +45,7 @@
           class="btn-header btn-stats hidden"
           id="btn-stats"
           onclick="showStats()"
-          aria-label="Estatisticas"
+          aria-label="estatísticas"
         >
           <svg
             width="18"
@@ -77,7 +77,7 @@
       <div id="view-error" class="hidden">
         <div class="error-card">
           <h2>ops!</h2>
-          <p id="error-msg">Nao foi possivel carregar a musica do dia.</p>
+          <p id="error-msg">não foi possível carregar a música do dia.</p>
           <button class="btn-retry" onclick="retryLoad()">
             tentar novamente
           </button>
@@ -87,7 +87,7 @@
       <div id="view-game" class="hidden">
         <div class="cover-wrap">
           <div class="cover-frame">
-            <img id="cover-img" src="" alt="capa do album" />
+            <img id="cover-img" src="" alt="capa do álbum" />
             <div class="cover-scan" id="cover-scan"></div>
           </div>
           <div class="pips" id="pips"></div>
@@ -99,7 +99,7 @@
               class="btn-play"
               id="btn-play"
               onclick="togglePlay()"
-              aria-label="Tocar trecho"
+              aria-label="tocar trecho"
             >
               &#9654;
             </button>
@@ -139,7 +139,7 @@
           </div>
           <div class="player-error hidden" id="player-error" role="alert">
             <p>
-              Nao foi possivel carregar o audio do Deezer. Tente novamente em
+              não foi possível carregar o áudio do deezer. tente novamente em
               instantes.
             </p>
             <button class="btn-audio-retry" onclick="retryAudio()">
@@ -164,7 +164,7 @@
               class="ginput"
               id="ginput"
               type="text"
-              placeholder="nome da musica ou artista..."
+              placeholder="nome da música ou artista..."
               autocomplete="off"
               oninput="handleInput(this.value)"
               onkeydown="handleKey(event)"
@@ -218,9 +218,9 @@
 
     <div class="overlay hidden" id="stats-modal" onclick="closeStats(event)">
       <div class="modal" onclick="event.stopPropagation()">
-        <p class="modal-title" style="margin-bottom: 20px">estatisticas</p>
+        <p class="modal-title" style="margin-bottom: 20px">estatísticas</p>
         <div class="stats-grid" id="stats-grid"></div>
-        <p class="dist-title">distribuicao de tentativas</p>
+        <p class="dist-title">distribuição de tentativas</p>
         <div id="stats-dist"></div>
         <button
           class="btn-close"
@@ -239,48 +239,48 @@
         <p class="modal-title" style="margin-bottom: 20px">como jogar</p>
         <div class="help-content">
           <p>
-            Adivinhe a <strong>musica do dia</strong> ouvindo trechos cada vez
+            adivinhe a <strong>música do dia</strong> ouvindo trechos cada vez
             maiores.
           </p>
           <div class="help-steps">
             <div class="help-step">
               <span class="help-num">1</span>
-              <span>Aperte <strong>play</strong> para ouvir o trecho</span>
+              <span>aperte <strong>play</strong> para ouvir o trecho</span>
             </div>
             <div class="help-step">
               <span class="help-num">2</span>
-              <span>Digite o nome da <strong>musica ou artista</strong></span>
+              <span>digite o nome da <strong>música ou artista</strong></span>
             </div>
             <div class="help-step">
               <span class="help-num">3</span>
-              <span>Selecione uma opcao ou <strong>pule</strong></span>
+              <span>selecione uma opção ou <strong>pule</strong></span>
             </div>
             <div class="help-step">
               <span class="help-num">4</span>
               <span
-                >A cada erro, o trecho fica <strong>mais longo</strong> e a capa
-                mais <strong>visivel</strong></span
+                >a cada erro, o trecho fica <strong>mais longo</strong> e a capa
+                mais <strong>visível</strong></span
               >
             </div>
           </div>
           <div class="help-legend">
             <div class="help-legend-row">
-              <span class="help-pip" style="background: #5cb85c"></span> Musica
+              <span class="help-pip" style="background: #5cb85c"></span> música
               e artista corretos
             </div>
             <div class="help-legend-row">
-              <span class="help-pip" style="background: #e8a020"></span> Artista
-              correto, musica errada
+              <span class="help-pip" style="background: #e8a020"></span> artista
+              correto, música errada
             </div>
             <div class="help-legend-row">
-              <span class="help-pip" style="background: #d95f5f"></span> Errado
+              <span class="help-pip" style="background: #d95f5f"></span> errado
             </div>
             <div class="help-legend-row">
-              <span class="help-pip" style="background: #555"></span> Pulado
+              <span class="help-pip" style="background: #555"></span> pulado
             </div>
           </div>
           <p class="help-sub">
-            Voce tem <strong>5 tentativas</strong>. Uma nova musica por dia!
+            você tem <strong>5 tentativas</strong>. uma nova música por dia!
           </p>
         </div>
         <button
