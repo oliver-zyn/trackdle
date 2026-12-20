@@ -120,6 +120,19 @@ body {
   border-color: var(--amber);
   font-weight: 700;
 }
+.mode-btn .st {
+  margin-left: 6px;
+  font-weight: 700;
+}
+.mode-btn .st.ok {
+  color: var(--green);
+}
+.mode-btn .st.no {
+  color: var(--red);
+}
+.mode-btn.active .st {
+  color: #0a0908;
+}
 
 .loader {
   text-align: center;
@@ -632,14 +645,16 @@ body {
   max-height: 90vh;
   max-height: 90dvh;
   overflow-y: auto;
+  /* rola por dentro sem arrastar a pagina atras */
+  overscroll-behavior: contain;
 }
 .modal-cover {
-  width: 130px;
-  height: 130px;
+  width: 96px;
+  height: 96px;
   object-fit: cover;
   border-radius: 8px;
   display: block;
-  margin: 0 auto 20px;
+  margin: 0 auto 14px;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
 }
 .modal-title {
@@ -660,7 +675,7 @@ body {
   font-size: 11px;
   color: rgba(245, 240, 232, 0.25);
   font-style: italic;
-  margin-bottom: 20px;
+  margin-bottom: 10px;
 }
 .modal-won {
   font-size: 12px;
@@ -670,7 +685,49 @@ body {
 .modal-countdown {
   font-size: 11px;
   color: var(--muted);
-  margin-bottom: 20px;
+  margin: 10px 0;
+}
+.streak {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  margin: 4px 0 14px;
+}
+.next {
+  margin: 6px 0 12px;
+  text-align: left;
+}
+.next p {
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.next p.next-done {
+  text-align: center;
+}
+.next-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.next-grid button {
+  min-height: 44px;
+  font-family: var(--mono);
+  font-size: 12px;
+  border-radius: 9px;
+  border: 1px solid var(--amber);
+  background: rgba(232, 160, 32, 0.08);
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.next-grid button:hover {
+  background: rgba(232, 160, 32, 0.16);
+}
+.next-grid button.done {
+  border-color: var(--border);
+  background: none;
+  color: var(--muted);
 }
 .btn-share {
   display: block;
@@ -689,6 +746,34 @@ body {
 }
 .btn-share:hover {
   opacity: 0.85;
+}
+.note {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--red);
+  margin-bottom: 8px;
+}
+.note:empty {
+  margin: 0;
+}
+.share-text {
+  display: block;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  resize: none;
+  outline: none;
+}
+.share-text:focus {
+  border-color: var(--amber);
 }
 .btn-close {
   display: block;

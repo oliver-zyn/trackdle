@@ -20,7 +20,7 @@ function todayKey() {
   return daily?.day || utcDay();
 }
 
-function stateKey() { return `trackdle_state_${currentMode}`; }
+function stateKey(mode = currentMode) { return `trackdle_state_${mode}`; }
 
 function loadState() {
   try {
@@ -53,18 +53,74 @@ function saveStats(stats) {
   localStorage.setItem(statsKey(), JSON.stringify(stats));
 }
 
+// Tempo UTC de um dia "YYYY-MM-DD" que existe no calendario, ou null.
+function dayTime(day) {
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const [y, m, d] = day.split('-').map(Number);
+  const time = Date.UTC(y, m - 1, d);
+  // Date.UTC aceita 31/02 (vira 03/03) e le o ano 0050 como 1950: a data tem de voltar igual.
+  const date = new Date(time);
+  if (Number.isNaN(time) || date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return null;
+  return time;
+}
+
+// Dia anterior ao dia do servidor, em UTC puro, sem o fuso do aparelho. Dia invalido: null.
+function prevDay(day) {
+  const time = dayTime(day);
+  return time === null ? null : new Date(time - 86400000).toISOString().slice(0, 10);
+}
+
+// Campos novos nas estatisticas (as chaves continuam as mesmas):
+// lastWinDay: dia da ultima vitoria; lastPlayedDay: dia do ultimo resultado gravado.
+// Sem lastPlayedDay, a estatistica e antiga (de antes das datas): a sequencia vale como esta.
+function currentStreak(stats) {
+  const yesterday = prevDay(daily?.day);
+  // Sem um dia valido do servidor nao da para comparar: mostra a sequencia salva.
+  if (!stats.lastPlayedDay || !yesterday) return stats.streak || 0;
+  // Comparacao de texto funciona com YYYY-MM-DD. Vitoria antes de ontem: a sequencia acabou.
+  return stats.lastWinDay && stats.lastWinDay >= yesterday ? stats.streak || 0 : 0;
+}
+
 function recordResult() {
+  const day = daily?.day;
   const stats = loadStats();
+  // Grava so dia valido e posterior ao ultimo gravado. O mesmo dia (recarregar, outra aba) ou
+  // um dia anterior (aba aberta desde ontem, dia do servidor que voltou) nao conta.
+  if (dayTime(day) === null || (stats.lastPlayedDay && day <= stats.lastPlayedDay)) {
+    renderModes();
+    return;
+  }
+  const legacy = !stats.lastPlayedDay;
   stats.played++;
   if (phase === 'won') {
     stats.won++;
-    stats.streak++;
-    if (stats.streak > stats.maxStreak) stats.maxStreak = stats.streak;
+    // Continua so se a ultima vitoria foi ontem. Na estatistica antiga, sem data, soma 1
+    // para ninguem perder a sequencia na publicacao.
+    const keeps = legacy || stats.lastWinDay === prevDay(day);
+    stats.streak = keeps ? (stats.streak || 0) + 1 : 1;
+    if (stats.streak > (stats.maxStreak || 0)) stats.maxStreak = stats.streak;
     stats.dist[guesses.length - 1]++;
+    stats.lastWinDay = day;
   } else {
     stats.streak = 0;
   }
+  stats.lastPlayedDay = day;
   saveStats(stats);
+  renderModes();
+}
+
+// Resultado de hoje de um modo ('won', 'lost' ou null), pelo estado salvo dele.
+function dayResult(mode) {
+  if (!daily) return null;
+  try {
+    const state = JSON.parse(localStorage.getItem(stateKey(mode)));
+    if (!state || state.day !== daily.day) return null;
+    return state.phase === 'won' || state.phase === 'lost' ? state.phase : null;
+  } catch { return null; }
+}
+
+function resultLabel(name, result) {
+  return `${name}, ${result === 'won' ? 'acertou' : 'errou'} hoje`;
 }
 
 function showView(name) {
@@ -95,6 +151,16 @@ function renderModes() {
     btn.className = 'mode-btn' + (m.id === currentMode ? ' active' : '');
     btn.textContent = m.name;
     btn.title = m.description;
+    // O simbolo e so visual; o leitor de tela le o rotulo ("Rock, errou hoje").
+    const result = dayResult(m.id);
+    if (result) {
+      const st = document.createElement('span');
+      st.className = 'st ' + (result === 'won' ? 'ok' : 'no');
+      st.textContent = result === 'won' ? '\u2713' : '\u2717';
+      st.setAttribute('aria-hidden', 'true');
+      btn.appendChild(st);
+      btn.setAttribute('aria-label', resultLabel(m.name, result));
+    }
     btn.onclick = () => switchMode(m.id);
     wrap.appendChild(btn);
   });
@@ -102,9 +168,9 @@ function renderModes() {
 
 async function switchMode(mode) {
   if (mode === currentMode && daily) return;
-  if (phase === 'playing' && guesses.length > 0) {
-    if (!confirm('Voce tem um jogo em andamento. Trocar de modo?')) return;
-  }
+  // Cada modo guarda o proprio progresso: troca sem perguntar e retoma de onde parou.
+  hideModal();
+  stopAudio();
   currentMode = mode;
   localStorage.setItem('trackdle_mode', mode);
   renderModes();
@@ -116,14 +182,16 @@ let loadSeq = 0;
 async function loadDaily() {
   // Se o jogador trocar de modo de novo antes da resposta, so a ultima vale.
   const seq = ++loadSeq;
+  // Na troca de modo, o subtitulo e as pilulas ficam; so o jogo da lugar ao carregando.
   showView('loading');
-  document.getElementById('logo-sub').textContent = 'carregando musica do dia...';
 
   try {
     document.getElementById('loading-msg').textContent = 'buscando faixa...';
     const data = await fetchToday(currentMode);
     if (seq !== loadSeq) return;
     daily = { ...data, loadedAt: Date.now() };
+    // So com o dia do servidor da para marcar nas pilulas os modos jogados hoje.
+    renderModes();
     document.getElementById('logo-sub').textContent = 'adivinhe a musica do dia pelo trecho de audio';
     document.getElementById('btn-stats').classList.remove('hidden');
     initGame();
@@ -162,6 +230,8 @@ function initGame() {
   cover.style.visibility = '';
   cover.onerror = () => { cover.style.visibility = 'hidden'; };
   cover.src = daily.cover;
+  // O brilho dourado e da vitoria do modo anterior: o proximo comeca sem ele.
+  document.querySelector('.cover-frame').classList.remove('won');
   document.getElementById('history').innerHTML = '';
   document.getElementById('ginput').value = '';
   document.getElementById('modal').classList.add('hidden');
@@ -687,7 +757,13 @@ function startCountdown() {
 
 function showModal() {
   // Um setTimeout antigo pode disparar depois de trocar de modo: nao revela a resposta.
-  if (phase === 'playing') return;
+  // Com o outro modo ainda carregando, o fim mostraria o resultado do modo anterior.
+  if (phase === 'playing' || document.getElementById('view-game').classList.contains('hidden')) return;
+  // O setTimeout do fim do modo anterior pode chegar com este resultado ja aberto:
+  // redesenhar apagaria o texto de copiar que o jogador acabou de abrir.
+  const modal = document.getElementById('modal');
+  const shownFor = `${currentMode}|${daily.day}`;
+  if (!modal.classList.contains('hidden') && modal.dataset.shownFor === shownFor) return;
   const won = phase === 'won';
   const cover = document.getElementById('modal-cover');
   cover.style.display = '';
@@ -699,15 +775,59 @@ function showModal() {
   document.getElementById('modal-artist').textContent = daily.artist;
   document.getElementById('modal-track').textContent  = `album: ${daily.album}`;
   document.getElementById('modal-won').textContent    = won ? `em ${guesses.length} tentativa${guesses.length !== 1 ? 's' : ''}` : '';
+  const stats = loadStats();
+  document.getElementById('modal-streak').textContent = currentStreak(stats);
+  document.getElementById('modal-best').textContent   = stats.maxStreak || 0;
+  renderNext();
+  hideShareText();
   startCountdown();
-  document.getElementById('modal').classList.remove('hidden');
+  modal.dataset.shownFor = shownFor;
+  modal.classList.remove('hidden');
+}
+
+// Botoes dos outros modos: os que faltam levam direto para o modo; os jogados ficam apagados.
+function renderNext() {
+  const wrap = document.getElementById('modal-next');
+  wrap.innerHTML = '';
+  const others = modes.filter(m => m.id !== currentMode);
+  const left = others.filter(m => !dayResult(m.id)).length;
+  const msg = document.createElement('p');
+  wrap.appendChild(msg);
+  if (!left) {
+    msg.className = 'next-done';
+    msg.textContent = modes.length > 1
+      ? `você jogou os ${modes.length} modos de hoje. até amanhã!`
+      : 'até amanhã!';
+    return;
+  }
+  msg.textContent = left > 1 ? `ainda faltam ${left} músicas hoje` : 'ainda falta 1 música hoje';
+  const grid = document.createElement('div');
+  grid.className = 'next-grid';
+  others.forEach(m => {
+    const result = dayResult(m.id);
+    const btn = document.createElement('button');
+    btn.textContent = m.name;
+    const st = document.createElement('span');
+    st.setAttribute('aria-hidden', 'true');
+    st.textContent = result === 'won' ? ' \u2713' : result === 'lost' ? ' \u2717' : ' \u2192';
+    btn.appendChild(st);
+    if (result) {
+      btn.className = 'done';
+      btn.setAttribute('aria-label', resultLabel(m.name, result));
+    }
+    btn.onclick = () => switchMode(m.id);
+    grid.appendChild(btn);
+  });
+  wrap.appendChild(grid);
+}
+
+function hideModal() {
+  document.getElementById('modal').classList.add('hidden');
+  if (countdownInterval) { clearInterval(countdownInterval); countdownInterval = null; }
 }
 
 function closeModal(e) {
-  if (e.target.id === 'modal') {
-    document.getElementById('modal').classList.add('hidden');
-    if (countdownInterval) { clearInterval(countdownInterval); countdownInterval = null; }
-  }
+  if (e.target.id === 'modal') hideModal();
 }
 
 function showConfetti() {
@@ -759,11 +879,37 @@ function share() {
   const modeName = modes.find(m => m.id === currentMode)?.name || currentMode;
   const url = window.location.origin;
   const text = `TRACKDLE #${daily.dayNumber} (${modeName})\n${emojis}\n${score}\n${url}`;
+  hideShareText();
   if (navigator.share) {
-    navigator.share({ text }).catch(() => {});
+    navigator.share({ text }).catch(err => {
+      // Cancelar nao e falha; nos outros erros, tenta copiar.
+      if (err?.name !== 'AbortError') copyText(text);
+    });
   } else {
-    navigator.clipboard.writeText(text).then(() => showToast('copiado!')).catch(() => {});
+    copyText(text);
   }
+}
+
+// Sem permissao, ou fora de https (sem navigator.clipboard), mostra o texto para copiar a mao.
+function copyText(text) {
+  Promise.resolve()
+    .then(() => navigator.clipboard.writeText(text))
+    .then(() => showToast('copiado!'), () => showShareText(text));
+}
+
+function showShareText(text) {
+  const area = document.getElementById('share-text');
+  area.value = text;
+  area.classList.remove('hidden');
+  document.getElementById('share-note').textContent = 'não deu para copiar. selecione o texto:';
+  area.focus();
+  area.select();
+  area.setSelectionRange(0, text.length);
+}
+
+function hideShareText() {
+  document.getElementById('share-note').textContent = '';
+  document.getElementById('share-text').classList.add('hidden');
 }
 
 function showStats() {
@@ -773,17 +919,21 @@ function showStats() {
   document.getElementById('stats-grid').innerHTML = `
     <div class="stat-box"><div class="stat-num">${stats.played}</div><div class="stat-label">jogos</div></div>
     <div class="stat-box"><div class="stat-num">${pct}%</div><div class="stat-label">vitorias</div></div>
-    <div class="stat-box"><div class="stat-num">${stats.streak}</div><div class="stat-label">sequencia<br>atual</div></div>
+    <div class="stat-box"><div class="stat-num">${currentStreak(stats)}</div><div class="stat-label">sequencia<br>atual</div></div>
     <div class="stat-box"><div class="stat-num">${stats.maxStreak}</div><div class="stat-label">melhor<br>sequencia</div></div>
   `;
 
   const maxDist = Math.max(...stats.dist, 1);
   const distEl = document.getElementById('stats-dist');
   distEl.innerHTML = '';
+  // Destaque pelo estado salvo do modo mostrado, no dia atual: carregando outro modo,
+  // phase e guesses ainda sao do jogo anterior.
+  const saved = loadState();
+  const wonIn = saved?.phase === 'won' && Array.isArray(saved.guesses) ? saved.guesses.length : 0;
   for (let i = 0; i < MAX_GUESSES; i++) {
     const count = stats.dist[i];
     const pctW = Math.max((count / maxDist) * 100, 8);
-    const isLast = phase === 'won' && guesses.length === i + 1;
+    const isLast = wonIn === i + 1;
     distEl.innerHTML += `
       <div class="dist-row">
         <span class="dist-label">${i + 1}</span>
