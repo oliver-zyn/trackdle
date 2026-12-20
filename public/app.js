@@ -53,17 +53,41 @@ function saveStats(stats) {
   localStorage.setItem(statsKey(), JSON.stringify(stats));
 }
 
+// Dia anterior a "YYYY-MM-DD" (dia do servidor), contado em UTC puro, sem o fuso do aparelho.
+function prevDay(day) {
+  const [y, m, d] = String(day).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+}
+
+// Campos novos nas estatisticas (as chaves continuam as mesmas):
+// lastWinDay: dia da ultima vitoria; lastPlayedDay: dia do ultimo resultado gravado.
+// Sem lastPlayedDay, a estatistica e antiga (de antes das datas): a sequencia vale como esta.
+function currentStreak(stats) {
+  if (!stats.lastPlayedDay || !daily) return stats.streak || 0;
+  // Comparacao de texto funciona com YYYY-MM-DD. Vitoria antes de ontem: a sequencia acabou.
+  return stats.lastWinDay && stats.lastWinDay >= prevDay(daily.day) ? stats.streak || 0 : 0;
+}
+
 function recordResult() {
+  const day = daily.day;
   const stats = loadStats();
+  // O mesmo dia nao conta duas vezes (outra aba, estado apagado e jogado de novo).
+  if (stats.lastPlayedDay === day) return;
+  const legacy = !stats.lastPlayedDay;
   stats.played++;
   if (phase === 'won') {
     stats.won++;
-    stats.streak++;
-    if (stats.streak > stats.maxStreak) stats.maxStreak = stats.streak;
+    // Continua so se a ultima vitoria foi ontem. Na estatistica antiga, sem data, soma 1
+    // para ninguem perder a sequencia na troca. O ">=" so tolera um dia do servidor que volte.
+    const keeps = legacy || (stats.lastWinDay && stats.lastWinDay >= prevDay(day));
+    stats.streak = keeps ? (stats.streak || 0) + 1 : 1;
+    if (stats.streak > (stats.maxStreak || 0)) stats.maxStreak = stats.streak;
     stats.dist[guesses.length - 1]++;
+    if (!stats.lastWinDay || day > stats.lastWinDay) stats.lastWinDay = day;
   } else {
     stats.streak = 0;
   }
+  if (!stats.lastPlayedDay || day > stats.lastPlayedDay) stats.lastPlayedDay = day;
   saveStats(stats);
 }
 
@@ -587,7 +611,7 @@ function showStats() {
   document.getElementById('stats-grid').innerHTML = `
     <div class="stat-box"><div class="stat-num">${stats.played}</div><div class="stat-label">jogos</div></div>
     <div class="stat-box"><div class="stat-num">${pct}%</div><div class="stat-label">vitorias</div></div>
-    <div class="stat-box"><div class="stat-num">${stats.streak}</div><div class="stat-label">sequencia<br>atual</div></div>
+    <div class="stat-box"><div class="stat-num">${currentStreak(stats)}</div><div class="stat-label">sequencia<br>atual</div></div>
     <div class="stat-box"><div class="stat-num">${stats.maxStreak}</div><div class="stat-label">melhor<br>sequencia</div></div>
   `;
 
