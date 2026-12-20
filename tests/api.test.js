@@ -29,6 +29,14 @@ test('/api/modes: só modos com músicas, na ordem do arquivo', async t => {
   ]);
 });
 
+test('/api/modes: nome e descrição de um modo conhecido vêm do src/categories.js', async t => {
+  const tracks = { br: { name: 'Nome velho', description: 'descricao velha', tracks: inventedTracks().beta.tracks }, ...inventedTracks() };
+  const { get } = await startApp(t, { tracks });
+  const [br, alfa] = await (await get('/api/modes')).json();
+  assert.deepEqual(br, { id: 'br', name: 'Brasil', description: 'o melhor da música brasileira', count: 50 });
+  assert.equal(alfa.description, 'lista inventada para os testes');
+});
+
 test('cabeçalhos de segurança e sem x-powered-by; o jogo é servido em /', async t => {
   const { get } = await startApp(t);
   for (const p of ['/', '/api/modes']) {

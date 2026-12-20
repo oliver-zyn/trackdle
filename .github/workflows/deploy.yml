@@ -1,5 +1,8 @@
 # Build da imagem, push no GHCR e deploy na VPS por SSH (app apps/trackdle do
-# repo infra), a cada push na master. Copiado de templates/github/deploy.yml.
+# repo infra), a cada push na master. Baseado em templates/github/deploy.yml do
+# infra; as novas tentativas do SSH daqui sao mais estritas que as do modelo (so
+# repetem quando a conexao nao abriu), e as mensagens do proprio ssh saem sem o
+# endereco do servidor (a saida do bin/deploy aparece como vem).
 #
 # O repo e publico: o workflow nunca roda em pull_request, e nenhum dado do
 # servidor fica aqui. Segredos do ambiente "producao" (Settings > Environments):
@@ -10,7 +13,9 @@
 #                       (confira a impressao digital com ssh-keygen -lf no servidor)
 #
 # No servidor, a chave so roda bin/deploy-ssh <app>: nao abre shell, nao faz
-# tunel e nao faz deploy de outro app.
+# tunel e nao faz deploy de outro app. O deploy roda desligado da conexao: se
+# ela cair no meio, ele vai ate o fim no servidor, e o resultado fica no
+# apps/trackdle/deploys.log da VPS.
 name: deploy
 
 on:
@@ -31,6 +36,7 @@ jobs:
     # O workflow_dispatch deixa escolher a branch: so a master vai para producao.
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
@@ -66,6 +72,12 @@ jobs:
     runs-on: ubuntu-latest
     environment: producao
     permissions: {} # so usa o SSH, nao o GITHUB_TOKEN
+    # O deploy leva ate uns 15 min no pior caso: a trava do servidor espera ate
+    # 10 min por outro deploy (de qualquer app), e o deploy em si leva uns 5 (pull,
+    # healthcheck de 90 s e, se falhar, a volta para a tag anterior). As tentativas
+    # que nao conectam somam uns 4 min. Se o tempo estourar, o deploy no
+    # servidor vai ate o fim do mesmo jeito; so o job fica vermelho.
+    timeout-minutes: 20
     steps:
       - name: deploy por ssh
         env:
@@ -78,5 +90,55 @@ jobs:
           printf '%s\n' "$KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-            "deploy@$HOST" "$APP" "$TAG"
+          # Mensagens do ssh sem o endereco nem as chaves do servidor: o log do job
+          # e publico, e o GitHub so esconde o valor exato do segredo (nao o IP de
+          # um dominio, nem o nome em minusculas). O log -E guarda o que o ssh
+          # registra; so as linhas que explicam a falha saem dele. O que o ssh
+          # escreve direto no stderr (ex.: "Connection to ... closed by remote
+          # host.") passa pelo mesmo filtro de endereco.
+          host_re=$(printf '%s' "$HOST" | sed 's/[][\.*^$/]/\\&/g')
+          esconder() {
+            sed -E -e "s/${host_re:-sem-host}/<servidor>/gI" \
+              -e 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/<servidor>/g' \
+              -e 's/\[?[0-9A-Fa-f]*:[0-9A-Fa-f]*:[0-9A-Fa-f:.]*\]?/<servidor>/g'
+          }
+          mostrar_ssh() {
+            { grep -E '^(ssh: |Connection |Timeout, |client_loop: |kex_exchange_identification: |banner exchange: |Host key verification failed|No [A-Z0-9]+ host key is known|Received disconnect|Disconnected from|Load key)|Permission denied' "$1" || true; } \
+              | esconder >&2
+          }
+          # Ate 3 tentativas, so quando a conexao nao abriu: o ssh sai com 255 e o
+          # log dele (-E) nao tem "Authenticated to", entao nada rodou no servidor.
+          # Nao repete:
+          # - outro codigo, que e a saida do bin/deploy (deploy falhou e voltou,
+          #   tag invalida...);
+          # - chave do servidor diferente ou chave recusada: outra tentativa nao
+          #   resolve;
+          # - conexao que caiu depois de o comando comecar: o deploy vai ate o fim
+          #   no servidor, e repetir poderia subir de novo uma imagem que ja falhou
+          #   e voltou para a tag anterior.
+          # Esperas de 60 e 120 s: as 3 tentativas cobrem uns 4 min de rede ruim
+          # (a falha de 20/12/2026 durou mais de 2 min).
+          espera=(0 60 120)
+          for tentativa in 1 2 3; do
+            log="$RUNNER_TEMP/ssh-$tentativa.log"
+            rc=0
+            ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o UpdateHostKeys=no -o ConnectTimeout=20 -o ServerAliveInterval=15 \
+              -o ServerAliveCountMax=4 -o LogLevel=VERBOSE -E "$log" \
+              "deploy@$HOST" "$APP" "$TAG" 2> >(esconder >&2) || rc=$?
+            wait "$!" 2>/dev/null || true
+            mostrar_ssh "$log"
+            if [ "$rc" -ne 255 ]; then exit "$rc"; fi
+            if grep -q '^Authenticated to' "$log"; then
+              echo "::error::o ssh saiu com 255 depois de autenticar: o deploy pode ter comecado e, se comecou, vai ate o fim no servidor. Antes de publicar de novo, confira o deploys.log da VPS; se nao houver linha nova, confira o app (falha no pull ou na volta nao deixa linha)"
+              exit 255
+            fi
+            if grep -qE 'Host key verification failed|Permission denied' "$log"; then
+              echo "::error::o servidor recusou a conexao (chave do servidor ou do deploy); outra tentativa nao resolve"
+              exit 255
+            fi
+            echo "::warning::tentativa $tentativa de 3: a conexao SSH nao abriu (nada rodou no servidor)"
+            if [ "$tentativa" -lt 3 ]; then sleep "${espera[$tentativa]}"; fi
+          done
+          echo "::error::sem conexao com o servidor depois de 3 tentativas; nada foi publicado"
+          exit 255
