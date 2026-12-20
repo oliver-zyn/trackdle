@@ -77,7 +77,13 @@ setInterval(() => {
 }, 3600000);
 setInterval(prunePreviewCache, 3600000);
 
-const server = app.listen(PORT, () => {
+// No Express 5, um erro do listen (ex.: porta em uso) chega aqui em vez de ser
+// lancado: sai com erro, como antes.
+const server = app.listen(PORT, err => {
+  if (err) {
+    console.error(`Nao foi possivel abrir a porta ${PORT}: ${err.message}`);
+    process.exit(1);
+  }
   console.log(`Trackdle rodando em http://localhost:${PORT}`);
 });
 

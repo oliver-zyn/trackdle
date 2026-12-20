@@ -18,9 +18,6 @@ const SEARCH_MAX_RESULTS = 5;
 // O Deezer devolve varias copias da mesma faixa: pede mais para sobrarem 5 diferentes.
 const SEARCH_DEEZER_LIMIT = 25;
 
-// Express 4 nao trata erro de handler async: sem isso, uma excecao derruba o processo.
-const route = handler => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
-
 // Compara o segredo em tempo constante. Os dois lados viram sha256 (32 bytes), porque
 // o timingSafeEqual exige o mesmo tamanho e o tamanho do segredo tambem nao deve vazar.
 function sameSecret(given, expected) {
@@ -56,6 +53,10 @@ function createApp({
   const app = express();
 
   app.disable('x-powered-by');
+  // O Express 5 le a query com o parser simples; o extended (qs) e o de antes:
+  // ?mode[]=br e ?q[x]=a continuam virando lista ou objeto, recusados pelas rotas.
+  // Erro em rota async vai sozinho ao tratador de erro (o route() do Express 4 saiu).
+  app.set('query parser', 'extended');
   if (trustProxy > 0) app.set('trust proxy', trustProxy);
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -135,7 +136,7 @@ function createApp({
 
   const audioCache = new Map();
 
-  app.get('/api/preview', route(async (req, res) => {
+  app.get('/api/preview', async (req, res) => {
     const mode = req.query.mode || 'popular';
     const category = getCategory(tracksData, mode);
     if (!category) {
@@ -179,7 +180,7 @@ function createApp({
       previewCache.delete(previewKey(track, day));
       res.status(502).json({ error: AUDIO_ERROR });
     }
-  }));
+  });
 
   app.get('/api/today', (req, res) => {
     const mode = req.query.mode || 'popular';
@@ -210,7 +211,7 @@ function createApp({
 
   const searchCache = new Map();
 
-  app.get('/api/search', rateLimit(60), route(async (req, res) => {
+  app.get('/api/search', rateLimit(60), async (req, res) => {
     // O q pode vir como array ou objeto (?q=a&q=b, ?q[x]=1): so texto vale.
     const q = (typeof req.query.q === 'string' ? req.query.q : '').trim().toLowerCase();
     if (q.length < 2) return res.json([]);
@@ -238,7 +239,7 @@ function createApp({
       console.warn(`Deezer: busca ${JSON.stringify(q)} falhou (${err.message})`);
       res.status(502).json({ error: SEARCH_ERROR });
     }
-  }));
+  });
 
   app.post('/api/reload', (req, res) => {
     if (!sameSecret(req.headers['x-reload-secret'], reloadSecret)) {
