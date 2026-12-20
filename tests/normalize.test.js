@@ -41,7 +41,8 @@ test('songKey: a versão ao vivo é a mesma música; outro artista não', () => 
 });
 
 // A mesma regra existe no front (public/app.js), usada no palpite e na busca.
-// Mudou um, mude o outro: este teste falha se os dois divergirem.
+// Mudou um, mude o outro: este teste falha se os dois divergirem em algum dos
+// casos acima (textos, null e undefined; titulos e artistas sao sempre texto).
 test('normalize do front (public/app.js) igual ao do servidor', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf-8');
   const startAt = source.indexOf('function normalize(');

@@ -59,7 +59,7 @@ npm test        # testes automáticos (node:test, sem dependência nova)
 npm run check   # node --check em todos os .js
 ```
 
-Os testes ficam em `test/` e levam poucos segundos (testado no Node 24). Não usam a internet nem os arquivos de produção: rodam com uma lista de músicas inventada, um calendário numa pasta temporária e um Deezer falso, e qualquer outro endereço falha na hora. Cobrem:
+Os testes ficam em `tests/` e levam poucos segundos (testado no Node 24). Não usam a internet nem os arquivos de produção: rodam com uma lista de músicas inventada, um calendário numa pasta temporária e um Deezer falso, e qualquer outro endereço falha na hora. Cobrem:
 
 - a normalização dos títulos ("ao vivo", remaster, "feat.", " - "), igual no servidor e no front;
 - o relógio do jogo e a virada à meia-noite de Brasília, com o último dia antigo de 27 h;

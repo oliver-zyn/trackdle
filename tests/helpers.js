@@ -108,7 +108,11 @@ async function startApp(t, { tracks = inventedTracks(), start = '2030-03-12', no
   const server = await new Promise(resolve => {
     const s = api.app.listen(0, '127.0.0.1', () => resolve(s));
   });
-  t.after(() => new Promise(resolve => server.close(resolve)));
+  // Fecha tambem as conexoes keep-alive paradas (no Node 18, o close esperaria por elas).
+  t.after(() => new Promise(resolve => {
+    server.close(resolve);
+    server.closeAllConnections();
+  }));
   const base = `http://127.0.0.1:${server.address().port}`;
   const get = (p, headers = {}) => realFetch(base + p, { headers });
   const post = (p, headers = {}) => realFetch(base + p, { method: 'POST', headers });
