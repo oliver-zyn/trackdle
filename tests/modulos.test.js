@@ -1,8 +1,8 @@
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const { uniqueTracks } = require('../src/search');
-const { getCategory, listModes } = require('../src/modes');
-const { createDeezer } = require('../src/deezer');
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { uniqueTracks } from '../src/search.ts';
+import { getCategory, listModes } from '../src/modes.ts';
+import { createDeezer } from '../src/deezer.ts';
 
 test('uniqueTracks: ignora o que não é lista ou não tem título e respeita o máximo', () => {
   assert.deepEqual(uniqueTracks(null, 5), []);

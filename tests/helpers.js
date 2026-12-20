@@ -1,10 +1,10 @@
 // Apoio dos testes: lista inventada, Deezer falso e app numa porta livre.
 // Nenhum teste usa o tracks.json ou o calendar.json de verdade, nem a internet.
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { Calendar } = require('../src/calendar');
-const { createApp } = require('../src/app');
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Calendar } from '../src/calendar.ts';
+import { createApp } from '../src/app.ts';
 
 const realFetch = globalThis.fetch;
 
@@ -123,4 +123,4 @@ async function startApp(t, { tracks = inventedTracks(), start = '2030-03-12', no
   return { base, get, post, clock, calendar, deezer, api, dir, tracks, timers };
 }
 
-module.exports = { inventedTracks, fakeDeezer, fakeAudio, startApp, tempDir, quietLog };
+export { inventedTracks, fakeDeezer, fakeAudio, startApp, tempDir, quietLog };

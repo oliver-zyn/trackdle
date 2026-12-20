@@ -2,19 +2,25 @@
   "name": "trackdle",
   "version": "1.0.0",
   "description": "Adivinhe a música do dia pelo trecho de áudio",
-  "main": "server.js",
+  "type": "module",
+  "main": "src/server.ts",
   "scripts": {
-    "prestart": "node seed.js --if-missing",
-    "start": "node server.js",
-    "seed": "node seed.js",
+    "prestart": "node src/seed.ts --if-missing",
+    "start": "node src/server.ts",
+    "seed": "node src/seed.ts",
     "conferir": "node scripts/conferir-calendario.js",
-    "check": "node scripts/checar-sintaxe.js",
+    "check": "tsc --noEmit && node --check public/app.js",
     "test": "node --test"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=24.12"
   },
   "dependencies": {
     "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "@types/node": "24.19.5",
+    "typescript": "7.1.2"
   }
 }
