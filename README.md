@@ -33,7 +33,7 @@ npm start
 
 Abra http://localhost:3000. Na primeira vez, o `npm start` roda o seed (`seed.js`), que busca as músicas nas playlists do Deezer e grava o `tracks.json` (leva uns 10 segundos). Para atualizar a lista depois, rode `npm run seed`.
 
-A música de cada dia fica no `calendar.json`, que o servidor cria e completa na mesma pasta do `tracks.json` (`calendar.js`). A partir da data de virada, o servidor sorteia blocos de 7 dias e mantém sempre de 7 a 13 dias sorteados à frente. Cada volta pelo catálogo de um modo passa por todas as músicas, sem repetir artista em 7 dias. Um seed novo, um reload ou um restart não mudam os dias já sorteados. O seed novo vale a partir do próximo bloco: a música nova entra na volta em andamento, e a que saiu da lista não é mais sorteada, mas continua nos dias já gravados com os dados dela. Se não der para respeitar os 7 dias (um artista com músicas demais no modo, ou poucas músicas sobrando no fim de uma volta depois de um seed novo), o servidor usa a ordem menos ruim e avisa no log. Para trocar a música de um dia já sorteado, pare o servidor, edite o `calendar.json` e suba de novo: o reload relê o `tracks.json`, não o calendário. Para conferir as regras contra um `tracks.json`, simulando dois anos de jogo:
+A música de cada dia fica no `calendar.json`, que o servidor cria e completa na mesma pasta do `tracks.json` (`src/calendar.js`). A partir da data de virada, o servidor sorteia blocos de 7 dias e mantém sempre de 7 a 13 dias sorteados à frente. Cada volta pelo catálogo de um modo passa por todas as músicas, sem repetir artista em 7 dias. Um seed novo, um reload ou um restart não mudam os dias já sorteados. O seed novo vale a partir do próximo bloco: a música nova entra na volta em andamento, e a que saiu da lista não é mais sorteada, mas continua nos dias já gravados com os dados dela. Se não der para respeitar os 7 dias (um artista com músicas demais no modo, ou poucas músicas sobrando no fim de uma volta depois de um seed novo), o servidor usa a ordem menos ruim e avisa no log. Para trocar a música de um dia já sorteado, pare o servidor, edite o `calendar.json` e suba de novo: o reload relê o `tracks.json`, não o calendário. Para conferir as regras contra um `tracks.json`, simulando dois anos de jogo:
 
 ```bash
 npm run conferir -- --tracks tracks.json
@@ -51,6 +51,22 @@ Variáveis de ambiente (todas opcionais):
 | `CALENDAR_START` | Data em que começam o calendário embaralhado e a virada à meia-noite de Brasília (padrão `2027-01-12`). Só vale quando o `calendar.json` é criado; depois, vale a data gravada nele. No primeiro deploy depois dessa data, use uma data futura, senão a música do dia em andamento muda. |
 
 Se o Deezer não responder, o jogo continua aberto e avisa no player e na busca; o botão "tentar de novo" recarrega o áudio.
+
+## Como testar
+
+```bash
+npm test        # testes automáticos (node:test, sem dependência nova)
+npm run check   # node --check em todos os .js
+```
+
+Os testes ficam em `test/` e levam poucos segundos (testado no Node 24). Não usam a internet nem os arquivos de produção: rodam com uma lista de músicas inventada, um calendário numa pasta temporária e um Deezer falso, e qualquer outro endereço falha na hora. Cobrem:
+
+- a normalização dos títulos ("ao vivo", remaster, "feat.", " - "), igual no servidor e no front;
+- o relógio do jogo e a virada à meia-noite de Brasília, com o último dia antigo de 27 h;
+- as regras do calendário em 2 anos simulados (o mesmo `npm run conferir`);
+- as rotas da API: preview de hoje e de ontem, `Range` (206 e 416), modo inválido (como `__proto__`), busca sem repetidos, limite de buscas e reload.
+
+O código do servidor fica em `src/`. O `src/app.js` cria o app Express sem abrir porta nem ler arquivos, e por isso os testes conseguem usá-lo direto. O `server.js` só lê o ambiente, carrega o `tracks.json`, cria o calendário e chama o `listen`.
 
 ## Deploy
 

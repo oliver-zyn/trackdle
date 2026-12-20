@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Confere o calendario da musica do dia (calendar.js) contra uma copia do
+// Confere o calendario da musica do dia (src/calendar.js) contra uma copia do
 // tracks.json: simula o deploy, a virada, seeds novos, reloads e restarts por
 // pelo menos 1 ano e confere as regras. Nao mexe em nada fora de uma pasta
 // temporaria. Por padrao nao mostra nomes de musicas nem de artistas.
@@ -7,7 +7,7 @@
 //
 //   node scripts/conferir-calendario.js --tracks <tracks.json> [opcoes]
 //
-//   --virada AAAA-MM-DD   data de virada (padrao: a do calendar.js)
+//   --virada AAAA-MM-DD   data de virada (padrao: a do src/calendar.js)
 //   --deploy AAAA-MM-DD   dia do deploy simulado (padrao: hoje, em UTC)
 //   --dias N              dias simulados depois do deploy (padrao: 730)
 //   --saida <arquivo>     grava o calendario do deploy simulado (para testar o servidor)
@@ -22,7 +22,7 @@ const cal = require('../src/calendar');
 const { Calendar, addDays, artistKeys, catalogOf, songGapFor, legacyEntry, toDay, isDay } = cal;
 const DAY_MS = 86400000;
 const HOUR_MS = 3600000;
-// Regras da tarefa, independentes das constantes do calendar.js.
+// Regras da tarefa, independentes das constantes do src/calendar.js.
 const ARTIST_GAP = 7;
 const AHEAD_MIN = 7;
 
@@ -34,7 +34,7 @@ const chavesDaLista = tracks => new Set((Array.isArray(tracks) ? tracks : [])
   .filter(t => t && typeof t.title === 'string' && typeof t.artist === 'string' && t.title && t.artist).map(chaveMusica));
 
 // Artistas de um dia: o principal (duplas separadas) e o convidado do titulo.
-// Regra propria do script, para nao confiar so no artistsOf() do calendar.js.
+// Regra propria do script, para nao confiar so no artistsOf() do src/calendar.js.
 function artistasDoDia(e) {
   const main = artistKeys(e.artist);
   const guest = /(?:feat\.?|ft\.?|featuring|with|part\.?|participa[cç][aã]o(?: especial)?(?: de)?)\s+([^)\]]+)/i.exec(e.title || '');
