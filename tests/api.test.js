@@ -1,6 +1,6 @@
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const { startApp, fakeDeezer, fakeAudio, inventedTracks } = require('./helpers');
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { startApp, fakeDeezer, fakeAudio, inventedTracks } from './helpers.js';
 
 const AUDIO_ERROR = 'não foi possível carregar o áudio do deezer. tente novamente em instantes.';
 const SEARCH_ERROR = 'busca indisponível: o deezer não respondeu. tente novamente em instantes.';
@@ -29,7 +29,7 @@ test('/api/modes: só modos com músicas, na ordem do arquivo', async t => {
   ]);
 });
 
-test('/api/modes: nome e descrição de um modo conhecido vêm do src/categories.js', async t => {
+test('/api/modes: nome e descrição de um modo conhecido vêm do src/categories.ts', async t => {
   const tracks = { br: { name: 'Nome velho', description: 'descricao velha', tracks: inventedTracks().beta.tracks }, ...inventedTracks() };
   const { get } = await startApp(t, { tracks });
   const [br, alfa] = await (await get('/api/modes')).json();
@@ -68,7 +68,7 @@ test('/api/today: música do calendário, dia e nextDayIn do relógio do jogo', 
   });
 
   // Depois da virada: 01h UTC ainda e o dia anterior em Brasilia. O sync e o
-  // que o server.js roda de hora em hora (sorteia os blocos que faltam).
+  // que o app roda de hora em hora (sorteia os blocos que faltam).
   clock.now = at('2030-03-15T01:00:00Z');
   assert.ok(api.syncCalendar());
   body = await (await get('/api/today?mode=beta')).json();
@@ -96,6 +96,21 @@ test('modo inválido é recusado com 404, sem mexer no protótipo', async t => {
   assert.equal((await get('/api/today')).status, 404);
   assert.equal(({}).tracks, undefined);
   assert.equal(Object.getPrototypeOf({}), Object.prototype);
+});
+
+// Express 4 -> 5: a query segue lida como antes (qs). Com o parser simples do
+// Express 5, "mode[]=beta" seria ignorado e a resposta viria do modo "popular".
+test('query com colchetes continua recusada mesmo com o modo popular na lista', async t => {
+  const tracks = { popular: inventedTracks().alfa, ...inventedTracks() };
+  const { get } = await startApp(t, { tracks });
+  assert.equal((await get('/api/today')).status, 200);
+  for (const route of ['/api/today', '/api/preview']) {
+    for (const query of ['mode[]=beta', 'mode[x]=beta', 'day[]=2030-02-19&mode[]=beta']) {
+      const res = await get(`${route}?${query}`);
+      assert.equal(res.status, 404, `${route}?${query}`);
+      assert.deepEqual(await res.json(), { error: 'modo não encontrado.' });
+    }
+  }
 });
 
 test('/api/preview: áudio de hoje e de ontem; outro dia vira hoje', async t => {
@@ -146,6 +161,38 @@ test('/api/preview: Range com 206 e 416', async t => {
   res = await get('/api/preview?mode=alfa', { Range: 'bytes=0-1,5-6' });
   assert.equal(res.status, 200);
   assert.deepEqual(await audioOf(res), full);
+});
+
+test('erro inesperado numa rota async vai ao tratador (500) e o servidor segue no ar', async t => {
+  // Como na imagem (NODE_ENV=production): o tratador padrao nao mostra a pilha.
+  const env = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  let started;
+  try {
+    started = await startApp(t);
+  } finally {
+    if (env === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = env;
+  }
+  const { get, clock, calendar } = started;
+  clock.now = at('2030-02-20T15:00:00Z');
+  const entry = calendar.entry;
+  calendar.entry = () => {
+    throw new Error('falha simulada no calendario');
+  };
+  const original = console.error;
+  console.error = () => {}; // o tratador padrao escreve a pilha no console
+  try {
+    for (const p of ['/api/preview?mode=alfa', '/api/today?mode=alfa']) {
+      const res = await get(p);
+      assert.equal(res.status, 500, p);
+      assert.doesNotMatch(await res.text(), /falha simulada no calendario/);
+    }
+  } finally {
+    console.error = original;
+    calendar.entry = entry;
+  }
+  assert.equal((await get('/api/preview?mode=alfa')).status, 200);
 });
 
 test('/api/preview: guarda o áudio do dia e pede link novo ao Deezer só uma vez', async t => {

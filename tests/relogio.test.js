@@ -1,8 +1,8 @@
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const path = require('path');
-const { Calendar, gameDay, secondsToNextDay, addDays } = require('../src/calendar');
-const { inventedTracks, tempDir, quietLog } = require('./helpers');
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { Calendar, gameDay, secondsToNextDay, addDays } from '../src/calendar.ts';
+import { inventedTracks, tempDir, quietLog } from './helpers.js';
 
 // Virada de producao (T-005): ate 11/01/2027 o dia vira a 00h UTC; a partir de
 // 12/01/2027, a 00h de Brasilia (03h UTC). O dia 11/01 dura 27 h.

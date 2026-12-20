@@ -1,10 +1,10 @@
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('fs');
-const path = require('path');
-const { spawnSync } = require('child_process');
-const cal = require('../src/calendar');
-const { inventedTracks, tempDir, quietLog } = require('./helpers');
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import * as cal from '../src/calendar.ts';
+import { inventedTracks, tempDir, quietLog } from './helpers.js';
 
 const { Calendar, legacyEntry, artistsOf, artistKeys, addDays, parseCalendar } = cal;
 const START = '2030-03-12';
@@ -15,7 +15,7 @@ const at = iso => Date.parse(iso);
 test('regras do calendário em 2 anos simulados (scripts/conferir-calendario.js)', t => {
   const file = path.join(tempDir(t), 'tracks.json');
   fs.writeFileSync(file, JSON.stringify(inventedTracks()));
-  const script = path.join(__dirname, '..', 'scripts', 'conferir-calendario.js');
+  const script = path.join(import.meta.dirname, '..', 'scripts', 'conferir-calendario.js');
   const run = spawnSync(process.execPath, [script, '--tracks', file, '--virada', START, '--deploy', '2030-02-20', '--dias', '730'], {
     encoding: 'utf-8',
     timeout: 120000,
