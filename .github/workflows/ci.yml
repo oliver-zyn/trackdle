@@ -117,7 +117,9 @@ jobs:
           ! grep -qE 'ExperimentalWarning|Error:' "$RUNNER_TEMP/logs1.txt"; ok $? "sem aviso nem erro no log"
           [ "$(docker exec "$C" sha256sum /data/tracks.json | cut -d' ' -f1)" = "$(cat "$RUNNER_TEMP/tracks.sha")" ]
           ok $? "tracks.json igual ao do volume"
-          r=0; hoje1=$(curl -sf 'http://127.0.0.1:3000/api/today?mode=alfa') || r=$?; ok $r "/api/today 200"
+          # A musica do dia de cada modo, sem o nextDayIn (segundos ate a virada).
+          hoje() { for m in alfa beta; do curl -sf "http://127.0.0.1:3000/api/today?mode=$m" | jq -ce 'del(.nextDayIn)' || return 1; done; }
+          r=0; hoje1=$(hoje) || r=$?; ok $r "/api/today 200 nos dois modos"
           sha1=$(shas)
 
           # Restart: o calendario gravado vale; a musica do dia nao muda.
@@ -126,8 +128,8 @@ jobs:
           [ "$code" = 0 ] && [ $((t1 - t0)) -lt 8 ]; ok $? "docker stop: saiu com $code em $((t1 - t0)) s"
           docker start "$C" >/dev/null
           espera; ok $? "subiu de novo: /api/modes 200"
-          hoje2=$(curl -s 'http://127.0.0.1:3000/api/today?mode=alfa')
-          [ -n "$hoje1" ] && [ "$hoje1" = "$hoje2" ]; ok $? "/api/today igual depois do restart"
+          hoje2=$(hoje)
+          [ -n "$hoje1" ] && [ "$hoje1" = "$hoje2" ]; ok $? "musica do dia igual depois do restart"
           sha2=$(shas)
           echo "sha antes:  $sha1"; echo "sha depois: $sha2"
           [ "$sha1" = "$sha2" ]; ok $? "tracks.json e calendar.json iguais depois do restart"
