@@ -89,15 +89,21 @@ jobs:
           printf '%s\n' "$KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          # Mensagens do ssh que explicam a falha, sem o endereco nem as chaves do
-          # servidor: o log do job e publico, e o GitHub so esconde o valor exato
-          # do segredo (nao o IP de um dominio, nem o nome em minusculas).
+          # Mensagens do ssh sem o endereco nem as chaves do servidor: o log do job
+          # e publico, e o GitHub so esconde o valor exato do segredo (nao o IP de
+          # um dominio, nem o nome em minusculas). O log -E guarda o que o ssh
+          # registra; so as linhas que explicam a falha saem dele. O que o ssh
+          # escreve direto no stderr (ex.: "Connection to ... closed by remote
+          # host.") passa pelo mesmo filtro de endereco.
           host_re=$(printf '%s' "$HOST" | sed 's/[][\.*^$/]/\\&/g')
+          esconder() {
+            sed -E -e "s/${host_re:-sem-host}/<servidor>/gI" \
+              -e 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/<servidor>/g' \
+              -e 's/\[?[0-9A-Fa-f]*:[0-9A-Fa-f]*:[0-9A-Fa-f:.]*\]?/<servidor>/g'
+          }
           mostrar_ssh() {
-            grep -E '^(ssh: |Connection |Timeout, |client_loop: |kex_exchange_identification: |banner exchange: |Host key verification failed|No [A-Z0-9]+ host key is known|Received disconnect|Disconnected from|Load key)|Permission denied' "$1" \
-              | sed -E -e "s/${host_re:-sem-host}/<servidor>/gI" \
-                  -e 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/<servidor>/g' \
-                  -e 's/\[?[0-9A-Fa-f]*:[0-9A-Fa-f]*:[0-9A-Fa-f:.]*\]?/<servidor>/g' >&2 || true
+            { grep -E '^(ssh: |Connection |Timeout, |client_loop: |kex_exchange_identification: |banner exchange: |Host key verification failed|No [A-Z0-9]+ host key is known|Received disconnect|Disconnected from|Load key)|Permission denied' "$1" || true; } \
+              | esconder >&2
           }
           # Ate 3 tentativas, so quando a conexao nao abriu: o ssh sai com 255 e o
           # log dele (-E) nao tem "Authenticated to", entao nada rodou no servidor.
@@ -116,7 +122,8 @@ jobs:
             ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
               -o UpdateHostKeys=no -o ConnectTimeout=20 -o ServerAliveInterval=15 \
               -o ServerAliveCountMax=4 -o LogLevel=VERBOSE -E "$log" \
-              "deploy@$HOST" "$APP" "$TAG" || rc=$?
+              "deploy@$HOST" "$APP" "$TAG" 2> >(esconder >&2) || rc=$?
+            wait "$!" 2>/dev/null || true
             mostrar_ssh "$log"
             if [ "$rc" -ne 255 ]; then exit "$rc"; fi
             if grep -q '^Authenticated to' "$log"; then
