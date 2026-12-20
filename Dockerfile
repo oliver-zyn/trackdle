@@ -10,7 +10,8 @@ ENV NODE_ENV=production \
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+# --ignore-scripts: nenhum script de instalacao de dependencia roda no build.
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
 # O Node 24 roda os .ts direto (sem build): o src/ entra como esta no repo.
 COPY src ./src
