@@ -1,10 +1,14 @@
-# Verificacao de todo pull request: sintaxe (npm run check) e testes (npm test).
+# Verificacao de todo pull request: tipos e sintaxe (npm run check), testes
+# (npm test) e um teste de fumaca da imagem de producao.
 #
-# O repo e publico e este workflow roda o codigo de qualquer PR, entao o job
+# O repo e publico e este workflow roda o codigo de qualquer PR, entao os jobs
 # nao tem nada a perder: so pull_request (nunca pull_request_target), token so
-# de leitura e fora do .git, nenhum segredo, nenhum environment, nenhum build de
+# de leitura e fora do .git, nenhum segredo, nenhum environment, nenhum push de
 # imagem nem deploy. As actions ficam presas pelo sha do commit (versao no
 # comentario), para uma tag trocada nao mudar o que roda aqui.
+#
+# Tudo roda na imagem da producao (node:24-alpine, a mesma do FROM do
+# Dockerfile), nao no Node do runner.
 #
 # O workflow_call deixa o deploy.yml rodar a mesma verificacao antes do build.
 name: ci
@@ -23,18 +27,113 @@ jobs:
     # Um PR com varios pushes seguidos so testa o ultimo. Chamado pelo deploy,
     # o grupo e o commit, e nada e cancelado.
     concurrency:
-      group: ci-${{ github.event.pull_request.number || github.sha }}
+      group: ci-verificar-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24 # o mesmo da imagem (node:24-alpine)
-          package-manager-cache: false
+      - name: npm ci, check e test no node:24-alpine
+        run: |
+          docker run --rm -e CI=true -v "$PWD:/w" -w /w node:24-alpine sh -euc '
+            node --version
+            npm ci --ignore-scripts
+            npm run check
+            npm test
+          '
 
-      - run: npm ci --ignore-scripts
-      - run: npm run check
-      - run: npm test
+  # Imagem de producao com um volume que ja tem dados (lista inventada no
+  # formato do tracks.json; nunca os dados de producao no repo): a subida nao
+  # roda o seed nem troca a musica do dia, o /api/modes responde 200, e porta,
+  # TRACKS_FILE e volume sao os de producao. O volume vazio (o seed busca no
+  # Deezer) fica fora do CI, que nao depende de rede externa.
+  fumaca:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: ci-fumaca-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    env:
+      IMG: trackdle-ci:fumaca
+      VOL: trackdle-ci-dados
+      C: trackdle-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: imagem
+        run: docker build --pull -t "$IMG" .
+
+      - name: imagem igual a de producao
+        run: |
+          cfg=$(docker image inspect "$IMG" --format '{{json .Config.ExposedPorts}} {{json .Config.Env}} user={{.Config.User}} {{json .Config.Cmd}}')
+          echo "$cfg"
+          grep -q '"3000/tcp"' <<<"$cfg"
+          grep -q 'TRACKS_FILE=/data/tracks.json' <<<"$cfg"
+          grep -q 'NODE_ENV=production' <<<"$cfg"
+          grep -q 'user=node ' <<<"$cfg"
+          grep -q 'node src/seed.ts --if-missing && exec node src/server.ts' <<<"$cfg"
+          # npm ci --omit=dev: nada de typescript, @types nem testes na imagem.
+          docker run --rm --entrypoint sh "$IMG" -euc '
+            node --version
+            test ! -e node_modules/typescript && test ! -e node_modules/@types
+            test ! -e tests && test ! -e tsconfig.json && test ! -e .git
+            test "$(stat -c %U /data)" = node
+          '
+
+      - name: volume com a lista inventada
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w node:24-alpine npm ci --ignore-scripts --silent
+          docker run --rm -v "$PWD:/w" -w /w node:24-alpine node --input-type=module -e \
+            'import { inventedTracks } from "./tests/helpers.js"; process.stdout.write(JSON.stringify(inventedTracks()))' \
+            > "$RUNNER_TEMP/tracks.json"
+          docker volume create "$VOL"
+          docker run --rm -v "$VOL:/data" -v "$RUNNER_TEMP/tracks.json:/in/tracks.json:ro" --user root \
+            --entrypoint sh "$IMG" -euc 'cp /in/tracks.json /data/tracks.json && chown -R 1000:1000 /data'
+          sha256sum "$RUNNER_TEMP/tracks.json" | cut -d' ' -f1 > "$RUNNER_TEMP/tracks.sha"
+
+      - name: subida, restart e parada
+        run: |
+          set +e # cada checagem conta como falha e o passo segue ate o fim
+          espera() {
+            for _ in $(seq 1 60); do
+              [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/modes)" = 200 ] && return 0
+              sleep 1
+            done
+            docker logs "$C"; return 1
+          }
+          shas() { docker exec "$C" sha256sum /data/tracks.json /data/calendar.json | cut -d' ' -f1 | tr '\n' ' '; }
+          falhas=0
+          ok() { if [ "$1" = 0 ]; then echo "ok: $2"; else echo "::error::$2"; falhas=$((falhas + 1)); fi; }
+
+          # Mesma porta (3000, sem PORT), mesmo volume em /data, mesmo TRACKS_FILE da imagem.
+          docker run -d --name "$C" -p 3000:3000 -v "$VOL:/data" "$IMG"
+          espera; ok $? "subiu: /api/modes 200"
+          curl -s http://127.0.0.1:3000/api/modes; echo
+          docker logs "$C" > "$RUNNER_TEMP/logs1.txt" 2>&1; cat "$RUNNER_TEMP/logs1.txt"
+          ! grep -qE 'Seed de musicas|gerando de novo' "$RUNNER_TEMP/logs1.txt"; ok $? "a subida nao rodou o seed"
+          ! grep -qE 'ExperimentalWarning|Error:' "$RUNNER_TEMP/logs1.txt"; ok $? "sem aviso nem erro no log"
+          [ "$(docker exec "$C" sha256sum /data/tracks.json | cut -d' ' -f1)" = "$(cat "$RUNNER_TEMP/tracks.sha")" ]
+          ok $? "tracks.json igual ao do volume"
+          r=0; hoje1=$(curl -sf 'http://127.0.0.1:3000/api/today?mode=alfa') || r=$?; ok $r "/api/today 200"
+          sha1=$(shas)
+
+          # Restart: o calendario gravado vale; a musica do dia nao muda.
+          t0=$(date +%s); docker stop "$C" >/dev/null; t1=$(date +%s)
+          code=$(docker inspect "$C" --format '{{.State.ExitCode}}')
+          [ "$code" = 0 ] && [ $((t1 - t0)) -lt 8 ]; ok $? "docker stop: saiu com $code em $((t1 - t0)) s"
+          docker start "$C" >/dev/null
+          espera; ok $? "subiu de novo: /api/modes 200"
+          hoje2=$(curl -s 'http://127.0.0.1:3000/api/today?mode=alfa')
+          [ -n "$hoje1" ] && [ "$hoje1" = "$hoje2" ]; ok $? "/api/today igual depois do restart"
+          sha2=$(shas)
+          echo "sha antes:  $sha1"; echo "sha depois: $sha2"
+          [ "$sha1" = "$sha2" ]; ok $? "tracks.json e calendar.json iguais depois do restart"
+          docker exec "$C" stat -c '%U %a %n' /data /data/tracks.json /data/calendar.json
+          ! docker logs "$C" 2>&1 | grep -q 'Seed de musicas'; ok $? "nenhuma subida rodou o seed"
+
+          docker rm -f "$C" >/dev/null
+          echo "falhas: $falhas"
+          [ "$falhas" -eq 0 ]
