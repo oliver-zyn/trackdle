@@ -7,7 +7,9 @@
     "prestart": "node seed.js --if-missing",
     "start": "node server.js",
     "seed": "node seed.js",
-    "conferir": "node scripts/conferir-calendario.js"
+    "conferir": "node scripts/conferir-calendario.js",
+    "check": "node scripts/checar-sintaxe.js",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=18"
