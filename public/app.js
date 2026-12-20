@@ -504,6 +504,8 @@ function placeDropdown() {
   const field = document.getElementById('ginput').getBoundingClientRect();
   const above = field.top - viewTop;
   const below = viewTop + viewHeight - field.bottom;
+  // Medir tira o limite de altura e zera a rolagem interna: guarda para devolver depois.
+  const scroll = drop.scrollTop;
   drop.classList.remove('below');
   drop.style.maxHeight = '';
   const need = drop.offsetHeight + 8;
@@ -511,6 +513,7 @@ function placeDropdown() {
   if (below >= need) { drop.classList.add('below'); return; }
   if (below > above) drop.classList.add('below');
   drop.style.maxHeight = `${Math.max(Math.max(above, below) - 8, 0)}px`;
+  drop.scrollTop = scroll;
 }
 
 let placeFrame = 0;
