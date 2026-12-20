@@ -224,7 +224,7 @@ function retryAudio() {
 }
 
 function initGame() {
-  sugs = []; activeIdx = -1;
+  resetSearch();
   stopAudio();
   const cover = document.getElementById('cover-img');
   cover.style.visibility = '';
@@ -388,64 +388,120 @@ function stopAudio() {
   fill.style.transition = 'width .4s'; fill.style.width = '0%';
 }
 
+const SEARCH_MIN_CHARS = 2;
+const SEARCH_MAX_RESULTS = 5;
+const SEARCH_ERRORS = {
+  down: 'busca indisponível: o deezer não respondeu.',
+  generic: 'busca indisponível. tente de novo em instantes.',
+  busy: 'muitas buscas seguidas. espere um pouco.',
+  offline: 'sem conexão com o servidor.',
+};
 let debounceTimer = null;
 let searchController = null;
+// A lista vale so para o texto em searchQuery. searchState: idle, loading, results, empty ou error.
+let searchQuery = '', searchState = 'idle', searchError = '', searchSeq = 0;
+// O jogador fechou a lista (Esc, clique fora ou envio): a resposta que chegar depois
+// so atualiza o conteudo, sem abrir por cima do jogo. Digitar ou voltar ao campo reabre.
+let dropdownClosedByPlayer = false;
+// A lista abre por cima do play: clique num item logo que ela aparece provavelmente
+// mirava o que estava embaixo e e ignorado. Enter e setas nao passam por essa regra.
+const ITEM_CLICK_GUARD_MS = 300;
+let dropdownShownAt = -Infinity;
+
+// Mesma regra do normalize() do server.js: mudou um, mude o outro.
+function normalize(s) {
+  return String(s || '').toLowerCase()
+    .replace(/\s*\(.*?\)\s*/g, '')
+    .replace(/\s+-\s+.*$/, '')
+    .replace(/\s*\b(feat|ft)\b\.?.*$/, '')
+    .trim();
+}
+
+// Mesma chave que o /api/search usa para juntar as copias de uma musica.
+function trackKey(title, artist) {
+  return `${normalize(title)}|${normalize(artist)}`;
+}
+
+function alreadyTried(track) {
+  const key = trackKey(track.title, track.artist);
+  return guesses.some(g => !g.skipped && trackKey(g.title, g.artist) === key);
+}
+
+function searchKey(val) {
+  return String(val || '').trim().toLowerCase();
+}
+
+function currentSearchKey() {
+  return searchKey(document.getElementById('ginput').value);
+}
+
+// Esquece a lista e descarta as respostas que ainda vao chegar.
+function resetSearch() {
+  if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
+  if (searchController) { searchController.abort(); searchController = null; }
+  searchSeq++;
+  sugs = []; activeIdx = -1;
+  searchQuery = ''; searchState = 'idle'; searchError = '';
+  hideDropdown();
+}
 
 function handleInput(val) {
-  activeIdx = -1;
-  if (debounceTimer) clearTimeout(debounceTimer);
-
-  if (val.trim().length >= 2) {
-    showDropdownLoading();
-    debounceTimer = setTimeout(() => searchDeezer(val.trim()), 300);
-  } else {
-    if (searchController) searchController.abort();
-    sugs = [];
-    document.getElementById('dropdown').classList.add('hidden');
-  }
+  dropdownClosedByPlayer = false;
+  const key = searchKey(val);
+  // So mudou espaco ou maiuscula: a lista atual continua valendo.
+  if (searchState !== 'idle' && key === searchQuery) { showDropdown(); return; }
+  resetSearch();
+  if (key.length < SEARCH_MIN_CHARS) return;
+  searchQuery = key;
+  searchState = 'loading';
+  renderDropdown();
+  const seq = searchSeq;
+  debounceTimer = setTimeout(() => searchDeezer(key, seq), 300);
 }
 
-function showDropdownLoading() {
-  const drop = document.getElementById('dropdown');
-  drop.innerHTML = '<div class="sug-loading">buscando...</div>';
-  drop.classList.remove('hidden');
+function retrySearch() {
+  const key = currentSearchKey();
+  resetSearch();
+  if (key.length < SEARCH_MIN_CHARS) return;
+  searchQuery = key;
+  searchState = 'loading';
+  renderDropdown();
+  searchDeezer(key, searchSeq);
+  document.getElementById('ginput').focus();
 }
 
-function showDropdownError(msg) {
-  sugs = [];
-  const drop = document.getElementById('dropdown');
-  drop.innerHTML = `<div class="sug-error" role="alert">${esc(msg)}</div>`;
-  drop.classList.remove('hidden');
-}
-
-async function searchDeezer(q) {
+async function searchDeezer(q, seq) {
   if (searchController) searchController.abort();
-  searchController = new AbortController();
+  const controller = new AbortController();
+  searchController = controller;
+  let data = null, error = '';
 
   try {
-    const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: searchController.signal });
-    const data = await res.json().catch(err => {
-      if (err.name === 'AbortError') throw err;
-      return null;
-    });
-    if (!res.ok || !Array.isArray(data)) {
-      showDropdownError(data?.error || 'Busca indisponivel. Tente novamente em instantes.');
-      return;
-    }
-    sugs = data.map(t => ({ title: t.title, artist: t.artist }));
-    if (sugs.length) {
-      renderDropdown();
-      document.getElementById('dropdown').classList.remove('hidden');
-    } else {
-      const drop = document.getElementById('dropdown');
-      drop.innerHTML = '<div class="sug-loading">nenhum resultado</div>';
-      drop.classList.remove('hidden');
-      setTimeout(() => drop.classList.add('hidden'), 1500);
-    }
+    const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: controller.signal });
+    data = await res.json().catch(() => null);
+    if (res.status === 429) error = SEARCH_ERRORS.busy;
+    else if ([502, 503, 504].includes(res.status)) error = SEARCH_ERRORS.down;
+    else if (!res.ok || !Array.isArray(data)) error = SEARCH_ERRORS.generic;
   } catch (err) {
     if (err.name === 'AbortError') return;
-    showDropdownError('Erro ao conectar com o servidor.');
+    error = SEARCH_ERRORS.offline;
   }
+
+  if (searchController === controller) searchController = null;
+  // Resposta fora de ordem ou de um texto que o jogador ja mudou: descarta.
+  if (seq !== searchSeq || q !== currentSearchKey()) return;
+  activeIdx = -1;
+  if (error) {
+    sugs = [];
+    searchState = 'error';
+    searchError = error;
+  } else {
+    sugs = data.slice(0, SEARCH_MAX_RESULTS)
+      .map(t => ({ title: String(t?.title || ''), artist: String(t?.artist || '') }))
+      .filter(t => t.title);
+    searchState = sugs.length ? 'results' : 'empty';
+  }
+  renderDropdown();
 }
 
 function esc(s) {
@@ -456,44 +512,174 @@ function esc(s) {
 
 function renderDropdown() {
   const drop = document.getElementById('dropdown');
-  drop.innerHTML = '';
-  sugs.forEach((s, i) => {
-    const d = document.createElement('div');
-    d.className = 'sug-item' + (i === activeIdx ? ' active' : '');
-    d.innerHTML = `<span class="sug-album">${esc(s.title)}</span><span class="sug-artist">\u2014 ${esc(s.artist)}</span>`;
-    d.onclick = () => commitGuess(i);
-    drop.appendChild(d);
-  });
+  if (searchState === 'idle') { hideDropdown(); return; }
+  if (searchState === 'loading') {
+    drop.innerHTML = '<div class="sug-loading" role="status">buscando...</div>';
+  } else if (searchState === 'empty') {
+    // Fica na tela ate o jogador mudar o texto.
+    drop.innerHTML = '<div class="sug-loading" role="status">nada com esse nome. tente o artista ou parte do título.</div>';
+  } else if (searchState === 'error') {
+    drop.innerHTML = `<div class="sug-error" role="alert">${esc(searchError)}` +
+      '<button type="button" class="sug-retry" onclick="retrySearch()">tentar de novo</button></div>';
+  } else {
+    drop.innerHTML = '';
+    sugs.forEach((s, i) => {
+      const tried = alreadyTried(s);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      // Fora do Tab: o foco fica no campo e as setas navegam; o Tab vai direto ao "pular".
+      btn.tabIndex = -1;
+      btn.className = 'sug-item' + (i === activeIdx ? ' active' : '');
+      // aria-disabled em vez de disabled: o toque ainda chega aqui, mostra o aviso
+      // e nao tira o foco do campo (o teclado do celular nao fecha).
+      if (tried) btn.setAttribute('aria-disabled', 'true');
+      btn.innerHTML = `<span class="sug-album">${esc(s.title)}</span>` +
+        `<span class="sug-artist">${esc(s.artist)}${tried ? ' \u00B7 você já tentou essa' : ''}</span>`;
+      btn.onclick = () => {
+        if (performance.now() - dropdownShownAt < ITEM_CLICK_GUARD_MS) return;
+        pickSuggestion(i);
+      };
+      drop.appendChild(btn);
+    });
+    drop.insertAdjacentHTML('beforeend',
+      '<div class="sug-hint">enter escolhe a primeira \u00B7 \u2191 \u2193 para navegar</div>');
+    // Os itens acabaram de aparecer no lugar do "buscando...", que e bem menor.
+    dropdownShownAt = performance.now();
+  }
+  showDropdown();
+}
+
+function showDropdown() {
+  if (searchState === 'idle' || dropdownClosedByPlayer) return;
+  const drop = document.getElementById('dropdown');
+  if (drop.classList.contains('hidden')) dropdownShownAt = performance.now();
+  drop.classList.remove('hidden');
+  placeDropdown();
+}
+
+function hideDropdown() {
+  document.getElementById('dropdown').classList.add('hidden');
+}
+
+// Fechada pelo jogador: so reabre quando ele digita ou volta ao campo.
+function closeDropdown() {
+  dropdownClosedByPlayer = true;
+  hideDropdown();
+}
+
+// Ao voltar para o campo, mostra de novo a lista do texto que esta nele.
+function reopenDropdown() {
+  dropdownClosedByPlayer = false;
+  if (searchState !== 'idle' && searchQuery === currentSearchKey()) showDropdown();
+}
+
+// Abre a lista do lado em que ela cabe inteira na area visivel (o visualViewport
+// desconta o teclado do celular): acima; senao, abaixo; senao, no lado maior,
+// com a altura limitada e rolagem por dentro.
+function placeDropdown() {
+  const drop = document.getElementById('dropdown');
+  if (drop.classList.contains('hidden')) return;
+  const vv = window.visualViewport;
+  const viewTop = vv ? vv.offsetTop : 0;
+  const viewHeight = vv ? vv.height : window.innerHeight;
+  const field = document.getElementById('ginput').getBoundingClientRect();
+  const above = field.top - viewTop;
+  const below = viewTop + viewHeight - field.bottom;
+  // Medir tira o limite de altura e zera a rolagem interna: guarda para devolver depois.
+  const scroll = drop.scrollTop;
+  drop.classList.remove('below');
+  drop.style.maxHeight = '';
+  const need = drop.offsetHeight + 8;
+  if (above >= need) return;
+  if (below >= need) { drop.classList.add('below'); return; }
+  if (below > above) drop.classList.add('below');
+  drop.style.maxHeight = `${Math.max(Math.max(above, below) - 8, 0)}px`;
+  drop.scrollTop = scroll;
+}
+
+let placeFrame = 0;
+function schedulePlaceDropdown() {
+  if (placeFrame) return;
+  placeFrame = requestAnimationFrame(() => { placeFrame = 0; placeDropdown(); });
+}
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', schedulePlaceDropdown);
+  window.visualViewport.addEventListener('scroll', schedulePlaceDropdown);
+}
+window.addEventListener('resize', schedulePlaceDropdown);
+window.addEventListener('scroll', schedulePlaceDropdown, { passive: true });
+
+// Tocar na lista nao tira o foco do campo (o teclado do celular continua aberto).
+document.getElementById('dropdown').addEventListener('mousedown', e => e.preventDefault());
+
+// Destaca o item sem redesenhar a lista e o mantem visivel quando ela rola por dentro.
+function highlightSuggestion() {
+  const drop = document.getElementById('dropdown');
+  const items = drop.querySelectorAll('.sug-item');
+  items.forEach((el, i) => el.classList.toggle('active', i === activeIdx));
+  const el = items[activeIdx];
+  if (!el) return;
+  if (el.offsetTop < drop.scrollTop) drop.scrollTop = el.offsetTop;
+  else if (el.offsetTop + el.offsetHeight > drop.scrollTop + drop.clientHeight) {
+    drop.scrollTop = el.offsetTop + el.offsetHeight - drop.clientHeight;
+  }
+}
+
+// Setas pulam as musicas ja tentadas; acima da primeira, nada fica destacado.
+function moveHighlight(dir) {
+  let i = activeIdx + dir;
+  while (i >= 0 && i < sugs.length && alreadyTried(sugs[i])) i += dir;
+  if (i >= sugs.length) return;
+  activeIdx = Math.max(i, -1);
+  highlightSuggestion();
+}
+
+// Clique ou Enter: so vale para a lista do texto que esta no campo agora.
+function pickSuggestion(idx) {
+  if (searchState !== 'results' || searchQuery !== currentSearchKey()) return;
+  commitGuess(idx);
 }
 
 function handleKey(e) {
-  if      (e.key === 'ArrowDown' && sugs.length) { e.preventDefault(); activeIdx = Math.min(activeIdx+1, sugs.length-1); renderDropdown(); }
-  else if (e.key === 'ArrowUp')                  { e.preventDefault(); activeIdx = Math.max(activeIdx-1, -1); renderDropdown(); }
-  else if (e.key === 'Enter' && activeIdx >= 0)  { e.preventDefault(); commitGuess(activeIdx); }
-  else if (e.key === 'Escape')                   { document.getElementById('dropdown').classList.add('hidden'); }
+  // Teclas da composicao (IME): o Safari manda o Enter dela com isComposing falso e keyCode 229.
+  if (e.isComposing || e.keyCode === 229) return;
+  const current = searchState === 'results' && searchQuery === currentSearchKey();
+  const open = !document.getElementById('dropdown').classList.contains('hidden');
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (!current) return;
+    e.preventDefault();
+    // Seta no campo e pedido do jogador: reabre a lista que ele fechou.
+    dropdownClosedByPlayer = false;
+    showDropdown();
+    moveHighlight(e.key === 'ArrowDown' ? 1 : -1);
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    // Carregando, erro, lista fechada ou de outro texto: nao envia nada.
+    if (!current || !open) return;
+    pickSuggestion(activeIdx >= 0 ? activeIdx : 0);
+  } else if (e.key === 'Escape') {
+    closeDropdown();
+  }
 }
 
 document.addEventListener('click', e => {
-  if (!e.target.closest('.input-wrap')) {
-    document.getElementById('dropdown')?.classList.add('hidden');
-  }
+  // composedPath: o botao clicado pode ja ter saido da pagina (ex.: "tentar de novo").
+  if (!e.composedPath().some(el => el.classList?.contains('input-wrap'))) closeDropdown();
 });
 
 function commitGuess(idx) {
   if (phase !== 'playing') return;
   const picked  = sugs[idx];
-  // Mesma regra do normalize() do server.js.
-  const normalize = s => s.toLowerCase()
-    .replace(/\s*\(.*?\)\s*/g, '')
-    .replace(/\s+-\s+.*$/, '')
-    .replace(/\s*\b(feat|ft)\b\.?.*$/, '')
-    .trim();
+  if (!picked) return;
+  // A mesma musica de uma tentativa anterior nao gasta chance.
+  if (alreadyTried(picked)) { showToast('você já tentou essa'); return; }
   const correctArtist = normalize(picked.artist) === normalize(daily.artist);
   const correct = normalize(picked.title) === normalize(daily.title) && correctArtist;
   guesses.push({ title: picked.title, artist: picked.artist, correct, correctArtist, skipped: false });
 
   document.getElementById('ginput').value = '';
-  sugs = []; document.getElementById('dropdown').classList.add('hidden');
+  resetSearch();
+  dropdownClosedByPlayer = true;
   stopAudio(); renderPips(true); addGuessRow(guesses[guesses.length-1], true); updateAttLeft();
 
   if (correct) {

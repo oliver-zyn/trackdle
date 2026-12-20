@@ -168,6 +168,8 @@
               autocomplete="off"
               oninput="handleInput(this.value)"
               onkeydown="handleKey(event)"
+              onfocus="reopenDropdown()"
+              onclick="reopenDropdown()"
             />
             <div class="dropdown hidden" id="dropdown"></div>
           </div>
