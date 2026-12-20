@@ -699,6 +699,34 @@ body {
 .btn-share:hover {
   opacity: 0.85;
 }
+.note {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--red);
+  margin-bottom: 8px;
+}
+.note:empty {
+  margin: 0;
+}
+.share-text {
+  display: block;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  resize: none;
+  outline: none;
+}
+.share-text:focus {
+  border-color: var(--amber);
+}
 .btn-close {
   display: block;
   width: 100%;

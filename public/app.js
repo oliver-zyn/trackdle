@@ -569,6 +569,7 @@ function showModal() {
   document.getElementById('modal-streak').textContent = currentStreak(stats);
   document.getElementById('modal-best').textContent   = stats.maxStreak || 0;
   renderNext();
+  hideShareText();
   startCountdown();
   document.getElementById('modal').classList.remove('hidden');
 }
@@ -667,11 +668,37 @@ function share() {
   const modeName = modes.find(m => m.id === currentMode)?.name || currentMode;
   const url = window.location.origin;
   const text = `TRACKDLE #${daily.dayNumber} (${modeName})\n${emojis}\n${score}\n${url}`;
+  hideShareText();
   if (navigator.share) {
-    navigator.share({ text }).catch(() => {});
+    navigator.share({ text }).catch(err => {
+      // Cancelar nao e falha; nos outros erros, tenta copiar.
+      if (err?.name !== 'AbortError') copyText(text);
+    });
   } else {
-    navigator.clipboard.writeText(text).then(() => showToast('copiado!')).catch(() => {});
+    copyText(text);
   }
+}
+
+// Sem permissao, ou fora de https (sem navigator.clipboard), mostra o texto para copiar a mao.
+function copyText(text) {
+  Promise.resolve()
+    .then(() => navigator.clipboard.writeText(text))
+    .then(() => showToast('copiado!'), () => showShareText(text));
+}
+
+function showShareText(text) {
+  const area = document.getElementById('share-text');
+  area.value = text;
+  area.classList.remove('hidden');
+  document.getElementById('share-note').textContent = 'não deu para copiar. selecione o texto:';
+  area.focus();
+  area.select();
+  area.setSelectionRange(0, text.length);
+}
+
+function hideShareText() {
+  document.getElementById('share-note').textContent = '';
+  document.getElementById('share-text').classList.add('hidden');
 }
 
 function showStats() {
