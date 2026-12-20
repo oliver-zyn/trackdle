@@ -17,7 +17,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const cal = require('../calendar');
+const cal = require('../src/calendar');
 
 const { Calendar, addDays, artistKeys, catalogOf, songGapFor, legacyEntry, toDay, isDay } = cal;
 const DAY_MS = 86400000;

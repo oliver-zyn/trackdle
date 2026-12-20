@@ -12,7 +12,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
-COPY server.js seed.js calendar.js ./
+COPY server.js seed.js ./
+COPY src ./src
 COPY public ./public
 
 # O codigo fica do root (so leitura para o app); o /data e do usuario node (uid
