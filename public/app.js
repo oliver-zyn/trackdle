@@ -230,6 +230,8 @@ function initGame() {
   cover.style.visibility = '';
   cover.onerror = () => { cover.style.visibility = 'hidden'; };
   cover.src = daily.cover;
+  // O brilho dourado e da vitoria do modo anterior: o proximo comeca sem ele.
+  document.querySelector('.cover-frame').classList.remove('won');
   document.getElementById('history').innerHTML = '';
   document.getElementById('ginput').value = '';
   document.getElementById('modal').classList.add('hidden');
