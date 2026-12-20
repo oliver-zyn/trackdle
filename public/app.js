@@ -15,7 +15,9 @@ function utcDay() {
   return new Date().toISOString().slice(0, 10);
 }
 
-// O dia do jogo e o do servidor (vira a meia-noite UTC), nao o do relogio local.
+// O dia do jogo e o do servidor (o calendar.js vira o dia a 00h UTC ate 11/01/2027 e
+// a 00h de Brasilia depois), nunca o do relogio local. O utcDay so cobre o tempo antes
+// da primeira resposta.
 function todayKey() {
   return daily?.day || utcDay();
 }
@@ -129,18 +131,54 @@ function showView(name) {
   );
 }
 
-async function fetchModes() {
-  const res = await fetch('/api/modes');
-  return res.json();
+const SUBTITLE = 'adivinhe a música do dia pelo trecho de áudio';
+const LOAD_ERRORS = {
+  offline: 'erro ao conectar com o servidor.',
+  generic: 'não foi possível carregar a música do dia.',
+};
+
+// Erro com texto para o jogador. O detalhe tecnico (em ingles, do navegador) vai so para o console.
+class LoadError extends Error {
+  constructor(message, detail) {
+    super(message);
+    this.detail = detail;
+  }
 }
 
-async function fetchToday(mode) {
-  const res = await fetch(`/api/today?mode=${encodeURIComponent(mode)}`);
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `erro ${res.status}`);
+async function getJson(url) {
+  let res;
+  try {
+    res = await fetch(url);
+  } catch (err) {
+    throw new LoadError(LOAD_ERRORS.offline, err);
   }
-  return res.json();
+  const data = await res.json().catch(() => undefined);
+  if (!res.ok) {
+    // As mensagens de erro da API ja vem em portugues; outra resposta (ex.: do proxy) nao.
+    const msg = typeof data?.error === 'string' && data.error ? data.error : LOAD_ERRORS.generic;
+    throw new LoadError(msg, `${url}: HTTP ${res.status}`);
+  }
+  if (data === undefined) throw new LoadError(LOAD_ERRORS.generic, `${url}: resposta sem JSON`);
+  return data;
+}
+
+async function fetchModes() {
+  const data = await getJson('/api/modes');
+  if (!Array.isArray(data)) throw new LoadError(LOAD_ERRORS.generic, '/api/modes: resposta sem lista');
+  return data;
+}
+
+function fetchToday(mode) {
+  return getJson(`/api/today?mode=${encodeURIComponent(mode)}`);
+}
+
+// Tela de erro da carga: texto em portugues e o subtitulo sem o "carregando...".
+function showLoadError(err) {
+  console.error('trackdle: falha ao carregar o jogo', err instanceof LoadError ? err.detail : err);
+  document.getElementById('error-msg').textContent =
+    err instanceof LoadError ? err.message : LOAD_ERRORS.generic;
+  document.getElementById('logo-sub').textContent = SUBTITLE;
+  showView('error');
 }
 
 function renderModes() {
@@ -192,15 +230,13 @@ async function loadDaily() {
     daily = { ...data, loadedAt: Date.now() };
     // So com o dia do servidor da para marcar nas pilulas os modos jogados hoje.
     renderModes();
-    document.getElementById('logo-sub').textContent = 'adivinhe a música do dia pelo trecho de áudio';
+    document.getElementById('logo-sub').textContent = SUBTITLE;
     document.getElementById('btn-stats').classList.remove('hidden');
     initGame();
     showView('game');
   } catch (err) {
     if (seq !== loadSeq) return;
-    document.getElementById('error-msg').textContent =
-      err instanceof TypeError ? 'erro ao conectar com o servidor.' : err.message;
-    showView('error');
+    showLoadError(err);
   }
 }
 
@@ -212,7 +248,8 @@ function loadAudio(retry) {
   audioReady = false;
   audioFailed = false;
   document.getElementById('player-error').classList.add('hidden');
-  // O dia vai no endereco para o navegador nao reaproveitar o audio de ontem.
+  // O dia vai no endereco: o navegador nao reaproveita o audio de ontem, e depois da
+  // virada o servidor ainda manda o audio da musica deste dia (aceita hoje ou ontem).
   const params = new URLSearchParams({ mode: daily.mode, day: daily.day });
   if (retry) params.set('retry', Date.now());
   audioEl.src = `/api/preview?${params}`;
@@ -364,16 +401,20 @@ function playClip() {
   }
 
   audioEl.currentTime = 0;
-  audioEl.play().catch(() => {
+  audioEl.play().catch(err => {
+    // pause() ou load() antes de o play() comecar (parar, trocar de modo ou de trecho)
+    // interrompe o pedido: nao e falha do audio, e quem interrompeu ja arrumou o player.
+    if (err?.name === 'AbortError') return;
+    console.error('trackdle: erro ao tocar o audio', err);
+    stopAudio();
     showToast('erro ao tocar áudio');
-    isPlaying = false;
-    btn.innerHTML = '\u25B6';
-    return;
   });
   isPlaying = true;
   btn.innerHTML = '\u23F8';
   fill.style.transition = 'none'; fill.style.width = '0%';
   requestAnimationFrame(() => {
+    // Parou antes deste quadro (erro no play ou parada logo em seguida): a barra fica zerada.
+    if (!isPlaying) return;
     fill.style.transition = `width ${secs}s linear`; fill.style.width = '100%';
   });
   progressTimer = setTimeout(() => stopAudio(), secs * 1000);
@@ -408,7 +449,7 @@ let dropdownClosedByPlayer = false;
 const ITEM_CLICK_GUARD_MS = 300;
 let dropdownShownAt = -Infinity;
 
-// Mesma regra do normalize() do server.js: mudou um, mude o outro.
+// Mesma regra do normalize() do calendar.js (usado pelo server.js): mudou um, mude o outro.
 function normalize(s) {
   return String(s || '').toLowerCase()
     .replace(/\s*\(.*?\)\s*/g, '')
@@ -775,7 +816,11 @@ function showModal() {
   document.getElementById('modal-title').style.color = won ? '#E8A020' : '#F5F0E8';
   document.getElementById('modal-album').textContent = daily.title;
   document.getElementById('modal-artist').textContent = daily.artist;
-  document.getElementById('modal-track').textContent  = `álbum: ${daily.album}`;
+  // Algumas faixas do seed vem sem album: sem ele, a linha some em vez de ficar "álbum: ".
+  const album = typeof daily.album === 'string' ? daily.album.trim() : '';
+  const albumEl = document.getElementById('modal-track');
+  albumEl.textContent = album ? `álbum: ${album}` : '';
+  albumEl.classList.toggle('hidden', !album);
   document.getElementById('modal-won').textContent    = won ? `em ${guesses.length} tentativa${guesses.length !== 1 ? 's' : ''}` : '';
   const stats = loadStats();
   document.getElementById('modal-streak').textContent = currentStreak(stats);
@@ -970,8 +1015,7 @@ async function init() {
       localStorage.setItem('trackdle_seen_help', '1');
     }
   } catch (err) {
-    document.getElementById('error-msg').textContent = 'erro ao conectar com o servidor.';
-    showView('error');
+    showLoadError(err);
   }
 }
 
