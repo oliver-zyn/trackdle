@@ -573,6 +573,11 @@ function showModal() {
   // Um setTimeout antigo pode disparar depois de trocar de modo: nao revela a resposta.
   // Com o outro modo ainda carregando, o fim mostraria o resultado do modo anterior.
   if (phase === 'playing' || document.getElementById('view-game').classList.contains('hidden')) return;
+  // O setTimeout do fim do modo anterior pode chegar com este resultado ja aberto:
+  // redesenhar apagaria o texto de copiar que o jogador acabou de abrir.
+  const modal = document.getElementById('modal');
+  const shownFor = `${currentMode}|${daily.day}`;
+  if (!modal.classList.contains('hidden') && modal.dataset.shownFor === shownFor) return;
   const won = phase === 'won';
   const cover = document.getElementById('modal-cover');
   cover.style.display = '';
@@ -590,7 +595,8 @@ function showModal() {
   renderNext();
   hideShareText();
   startCountdown();
-  document.getElementById('modal').classList.remove('hidden');
+  modal.dataset.shownFor = shownFor;
+  modal.classList.remove('hidden');
 }
 
 // Botoes dos outros modos: os que faltam levam direto para o modo; os jogados ficam apagados.
