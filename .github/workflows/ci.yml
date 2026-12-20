@@ -129,10 +129,19 @@ jobs:
           docker start "$C" >/dev/null
           espera; ok $? "subiu de novo: /api/modes 200"
           hoje2=$(hoje)
-          [ -n "$hoje1" ] && [ "$hoje1" = "$hoje2" ]; ok $? "musica do dia igual depois do restart"
           sha2=$(shas)
           echo "sha antes:  $sha1"; echo "sha depois: $sha2"
-          [ "$sha1" = "$sha2" ]; ok $? "tracks.json e calendar.json iguais depois do restart"
+          # Se o restart cruzou a virada (00h UTC hoje; 03h UTC depois de 12/01/2027),
+          # o dia muda e um bloco novo pode ser sorteado: aí a comparação não vale.
+          dia1=$(head -n1 <<<"$hoje1" | jq -r .day); dia2=$(head -n1 <<<"$hoje2" | jq -r .day)
+          if [ "$dia1" != "$dia2" ]; then
+            echo "::notice::o restart cruzou a virada do dia ($dia1 -> $dia2): comparação da música do dia e do calendário pulada"
+          else
+            [ -n "$hoje1" ] && [ "$hoje1" = "$hoje2" ]; ok $? "musica do dia igual depois do restart ($dia1)"
+            [ "$sha1" = "$sha2" ]; ok $? "tracks.json e calendar.json iguais depois do restart"
+          fi
+          [ "$(docker exec "$C" sha256sum /data/tracks.json | cut -d' ' -f1)" = "$(cat "$RUNNER_TEMP/tracks.sha")" ]
+          ok $? "tracks.json continua igual ao do volume"
           docker exec "$C" stat -c '%U %a %n' /data /data/tracks.json /data/calendar.json
           ! docker logs "$C" 2>&1 | grep -q 'Seed de musicas'; ok $? "nenhuma subida rodou o seed"
 
