@@ -2,6 +2,7 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const { Calendar, DEFAULT_START, addDays, normalize } = require('./calendar');
+const { CATEGORIES } = require('./src/categories');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -134,15 +135,22 @@ async function deezer(pathAndQuery) {
 
 app.use(express.static(path.join(__dirname, 'public')));
 
+// Nome e descricao vem do src/categories.js; o tracks.json guarda os da epoca do seed.
+// Um modo que so existe no tracks.json continua com os textos dele.
+const CATEGORY_TEXTS = new Map(CATEGORIES.map(c => [c.id, c]));
+
 app.get('/api/modes', (req, res) => {
   const modes = Object.entries(tracksData)
     .filter(([, cat]) => cat.tracks.length > 0)
-    .map(([id, cat]) => ({
-      id,
-      name: cat.name,
-      description: cat.description,
-      count: cat.tracks.length,
-    }));
+    .map(([id, cat]) => {
+      const texts = CATEGORY_TEXTS.get(id);
+      return {
+        id,
+        name: texts?.name ?? cat.name,
+        description: texts?.description ?? cat.description,
+        count: cat.tracks.length,
+      };
+    });
   res.json(modes);
 });
 
