@@ -555,7 +555,8 @@ function pickSuggestion(idx) {
 }
 
 function handleKey(e) {
-  if (e.isComposing) return;
+  // Teclas da composicao (IME): o Safari manda o Enter dela com isComposing falso e keyCode 229.
+  if (e.isComposing || e.keyCode === 229) return;
   const current = searchState === 'results' && searchQuery === currentSearchKey();
   const open = !document.getElementById('dropdown').classList.contains('hidden');
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
