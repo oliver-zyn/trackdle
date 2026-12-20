@@ -10,7 +10,10 @@
 #                       (confira a impressao digital com ssh-keygen -lf no servidor)
 #
 # No servidor, a chave so roda bin/deploy-ssh <app>: nao abre shell, nao faz
-# tunel e nao faz deploy de outro app.
+# tunel e nao faz deploy de outro app. O deploy roda desligado da conexao: se
+# ela cair no meio, ele vai ate o fim, e a nova tentativa daqui espera a trava
+# do servidor e repete a mesma tag (se ela ja esta no ar, o container nao muda).
+# Entre pedidos do mesmo app que esperam a trava, fica o mais novo.
 name: deploy
 
 on:
@@ -31,6 +34,7 @@ jobs:
     # O workflow_dispatch deixa escolher a branch: so a master vai para producao.
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
@@ -66,6 +70,13 @@ jobs:
     runs-on: ubuntu-latest
     environment: producao
     permissions: {} # so usa o SSH, nao o GITHUB_TOKEN
+    # Uma tentativa leva ate uns 15 min no pior caso: a trava do servidor espera
+    # ate 10 min por outro deploy (de qualquer app), e o deploy em si leva uns 5
+    # (pull, healthcheck de 90 s e, se falhar, a volta para a tag anterior). Se a
+    # conexao cair no meio, a nova tentativa pode levar outro tanto: 30 min cobrem
+    # as duas. Se o tempo estourar, o deploy no servidor vai ate o fim do mesmo
+    # jeito; so o job fica vermelho.
+    timeout-minutes: 30
     steps:
       - name: deploy por ssh
         env:
@@ -78,5 +89,35 @@ jobs:
           printf '%s\n' "$KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-            "deploy@$HOST" "$APP" "$TAG"
+          # Ate 3 tentativas, so quando o proprio ssh falha (sai com 255). Outro
+          # codigo e a saida do bin/deploy (deploy falhou e voltou, tag invalida...)
+          # e encerra na hora. O log do ssh (-E) diz em que fase ele parou:
+          # - sem "Authenticated to": a conexao nao abriu e nada rodou no servidor.
+          #   Chave do servidor diferente ou chave recusada nao melhoram com outra
+          #   tentativa: param na hora.
+          # - com "Authenticated to": a conexao caiu depois de o comando comecar.
+          #   Repetir e seguro (ver o comeco do arquivo): a nova tentativa espera a
+          #   trava e confirma a mesma tag.
+          espera=(0 30 60)
+          for tentativa in 1 2 3; do
+            log="$RUNNER_TEMP/ssh-$tentativa.log"
+            rc=0
+            ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+              -o LogLevel=VERBOSE -E "$log" \
+              "deploy@$HOST" "$APP" "$TAG" || rc=$?
+            # Mensagens do ssh, menos as que trazem o endereco do servidor.
+            grep -vE '^(Authenticated to|Transferred:|Bytes per second:)' "$log" >&2 || true
+            if [ "$rc" -ne 255 ]; then exit "$rc"; fi
+            if grep -q '^Authenticated to' "$log"; then
+              echo "::warning::tentativa $tentativa de 3: a conexao caiu depois de o deploy comecar (o servidor vai ate o fim)"
+            elif grep -qE 'Host key verification failed|Permission denied' "$log"; then
+              echo "::error::o servidor recusou a conexao (chave do servidor ou do deploy); outra tentativa nao resolve"
+              exit 255
+            else
+              echo "::warning::tentativa $tentativa de 3: a conexao SSH nao abriu (nada rodou no servidor)"
+            fi
+            if [ "$tentativa" -lt 3 ]; then sleep "${espera[$tentativa]}"; fi
+          done
+          echo "::error::sem conexao com o servidor depois de 3 tentativas"
+          exit 255
