@@ -11,7 +11,7 @@ Jogo diário para quem gosta de música: ouça um trecho e descubra a música do
 - A cada erro ou pulo, o trecho fica mais longo (1, 2, 5, 10 e 16 segundos) e a capa do álbum fica menos borrada.
 - Cores das tentativas: verde é acerto, amarelo é artista certo com a música errada, vermelho é erro e cinza é pulo.
 - No fim, compartilhe o resultado em emojis e acompanhe as estatísticas (vitórias, sequência e distribuição de tentativas).
-- A música muda à meia-noite no horário de Brasília. Até 11/01/2027, mudava à meia-noite UTC (21h em Brasília).
+- A música muda à meia-noite no horário de Brasília. Antes de 12/01/2027 (a data de virada do calendário), mudava à meia-noite UTC, 21h em Brasília.
 - O mesmo artista não volta antes de 7 dias, e uma música só repete depois de passar por todas as outras do modo.
 
 ## Stack
@@ -33,7 +33,7 @@ npm start
 
 Abra http://localhost:3000. Na primeira vez, o `npm start` roda o seed (`seed.js`), que busca as músicas nas playlists do Deezer e grava o `tracks.json` (leva uns 10 segundos). Para atualizar a lista depois, rode `npm run seed`.
 
-A música de cada dia fica no `calendar.json`, que o servidor cria e completa na mesma pasta do `tracks.json` (`calendar.js`). Cada volta pelo catálogo de um modo é embaralhada sem repetir artista em 7 dias e fica gravada com mais de um ano de antecedência. Um seed novo, um reload ou um restart não mudam os dias já sorteados: as músicas novas entram nas próximas voltas, e a que sair da lista continua no calendário com os dados dela. Para conferir as regras contra um `tracks.json`, simulando dois anos de jogo:
+A música de cada dia fica no `calendar.json`, que o servidor cria e completa na mesma pasta do `tracks.json` (`calendar.js`). Cada volta pelo catálogo de um modo é embaralhada sem repetir artista em 7 dias e fica gravada com mais de um ano de antecedência. Um seed novo, um reload ou um restart não mudam os dias já sorteados: as músicas novas entram nas próximas voltas, e a que sair da lista continua no calendário com os dados dela. Se um modo tiver músicas demais do mesmo artista para respeitar os 7 dias, o servidor usa a ordem menos ruim e avisa no log. Edite o `calendar.json` só com o servidor parado: o reload relê o `tracks.json`, não o calendário. Para conferir as regras contra um `tracks.json`, simulando dois anos de jogo:
 
 ```bash
 npm run conferir -- --tracks tracks.json
@@ -48,7 +48,7 @@ Variáveis de ambiente (todas opcionais):
 | `RELOAD_SECRET` | Libera o `POST /api/reload` (header `x-reload-secret`), que relê o `tracks.json` sem reiniciar o servidor. |
 | `TRACKS_FILE` | Caminho do `tracks.json`, lido pelo servidor e gravado pelo seed (padrão `tracks.json` na raiz do projeto). Na imagem Docker, `/data/tracks.json`. |
 | `CALENDAR_FILE` | Caminho do `calendar.json` (padrão: na mesma pasta do `tracks.json`). |
-| `CALENDAR_START` | Data em que começam o calendário embaralhado e a virada à meia-noite de Brasília (padrão `2027-01-12`). Só vale quando o `calendar.json` é criado; depois, vale a data gravada nele. |
+| `CALENDAR_START` | Data em que começam o calendário embaralhado e a virada à meia-noite de Brasília (padrão `2027-01-12`). Só vale quando o `calendar.json` é criado; depois, vale a data gravada nele. No primeiro deploy depois dessa data, use uma data futura, senão a música do dia em andamento muda. |
 
 Se o Deezer não responder, o jogo continua aberto e avisa no player e na busca; o botão "tentar de novo" recarrega o áudio.
 
