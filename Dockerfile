@@ -1,5 +1,7 @@
-# Imagem de producao do Trackdle. O tracks.json fica fora da imagem, no volume
-# /data: sem ele, a subida roda o seed (precisa do Deezer) e grava o arquivo la.
+# Imagem de producao do Trackdle. O tracks.json e o calendar.json ficam fora da
+# imagem, no volume /data: sem o tracks.json, a subida roda o seed (precisa do
+# Deezer) e grava o arquivo la. O servidor cria e completa o calendar.json, entao
+# o /data precisa aceitar escrita.
 FROM node:24-alpine
 
 ENV NODE_ENV=production \
@@ -10,7 +12,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
-COPY server.js seed.js ./
+COPY server.js seed.js calendar.js ./
 COPY public ./public
 
 # O codigo fica do root (so leitura para o app); o /data e do usuario node (uid

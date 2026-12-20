@@ -1,6 +1,7 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
+const { Calendar, DEFAULT_START, addDays, normalize } = require('./calendar');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -20,8 +21,16 @@ const PREVIEW_TTL_MS = 10 * 60 * 1000;
 const TRACKS_FILE = process.env.TRACKS_FILE
   ? path.resolve(process.env.TRACKS_FILE)
   : path.join(__dirname, 'tracks.json');
+// O calendario fica na mesma pasta do tracks.json (no container, o volume /data).
+const CALENDAR_FILE = process.env.CALENDAR_FILE
+  ? path.resolve(process.env.CALENDAR_FILE)
+  : path.join(path.dirname(TRACKS_FILE), 'calendar.json');
+// Data em que comecam o calendario embaralhado e a virada a meia-noite de
+// Brasilia. So vale na criacao do calendar.json; depois, vale a gravada nele.
+const CALENDAR_START = process.env.CALENDAR_START || DEFAULT_START;
 const AUDIO_ERROR = 'Nao foi possivel carregar o audio do Deezer. Tente novamente em instantes.';
 const SEARCH_ERROR = 'Busca indisponivel: o Deezer nao respondeu. Tente novamente em instantes.';
+const CALENDAR_ERROR = 'música do dia indisponível. tente de novo em instantes.';
 
 app.disable('x-powered-by');
 if (TRUST_PROXY > 0) app.set('trust proxy', TRUST_PROXY);
@@ -76,6 +85,29 @@ try {
   process.exit(1);
 }
 
+let calendar;
+try {
+  calendar = new Calendar({ file: CALENDAR_FILE, start: CALENDAR_START });
+  // Na subida, o calendario precisa estar gravado: sem ele, um restart poderia
+  // sortear outra musica para hoje.
+  if (!calendar.sync(tracksData, Date.now())) {
+    throw new Error(`a pasta ${path.dirname(CALENDAR_FILE)} precisa aceitar escrita (no Docker, dono uid 1000)`);
+  }
+} catch (err) {
+  console.error(`calendário: não foi possível iniciar (${err.message}).`);
+  process.exit(1);
+}
+
+// Sorteia mais dias quando o calendario chega perto do fim e tenta de novo
+// gravar o que ficou so na memoria.
+setInterval(() => {
+  try {
+    calendar.sync(tracksData, Date.now());
+  } catch (err) {
+    console.error(`calendário: falha ao completar (${err.message}).`);
+  }
+}, 3600000);
+
 // Aceita so modos do proprio tracks.json (nada de "__proto__" ou "constructor").
 function getCategory(mode) {
   if (typeof mode !== 'string' || !Object.hasOwn(tracksData, mode)) return null;
@@ -86,28 +118,8 @@ function getCategory(mode) {
 // Express 4 nao trata erro de handler async: sem isso, uma excecao derruba o processo.
 const route = handler => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 
-// O dia do jogo vira a meia-noite UTC, igual para todos os jogadores.
-function dayIdx(count, now = Date.now()) {
-  return Math.floor((now - Date.UTC(2024, 0, 1)) / 86400000) % count;
-}
-
-function utcDay(now = Date.now()) {
-  return new Date(now).toISOString().slice(0, 10);
-}
-
-function secondsUntilNextDay(now = Date.now()) {
-  const next = new Date(now);
-  next.setUTCHours(24, 0, 0, 0);
-  return Math.max(1, Math.ceil((next - now) / 1000));
-}
-
-function normalize(s) {
-  return (s || '').toLowerCase()
-    .replace(/\s*\(.*?\)\s*/g, '')
-    .replace(/\s+-\s+.*$/, '')
-    .replace(/\s*\b(feat|ft)\b\.?.*$/, '')
-    .trim();
-}
+// O dia do jogo, a musica de cada dia e o "#numero" vem do calendario
+// (calendar.js), iguais para todos os jogadores.
 
 async function deezer(pathAndQuery) {
   const res = await fetch(`https://api.deezer.com${pathAndQuery}`, {
@@ -135,12 +147,12 @@ app.get('/api/modes', (req, res) => {
 
 const previewCache = new Map();
 
-function previewKey(track, now = Date.now()) {
-  return `${utcDay(now)}:${track.deezerId}`;
+function previewKey(track, day) {
+  return `${day}:${track.deezerId}`;
 }
 
-async function freshPreview(track) {
-  const cacheKey = previewKey(track);
+async function freshPreview(track, day) {
+  const cacheKey = previewKey(track, day);
   const cached = previewCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < PREVIEW_TTL_MS) return cached;
 
@@ -179,22 +191,13 @@ async function freshPreview(track) {
 }
 
 setInterval(() => {
-  const today = utcDay();
+  const today = calendar.gameDay(Date.now());
   for (const [key] of previewCache) {
     if (!key.startsWith(today)) previewCache.delete(key);
   }
 }, 3600000);
 
 const audioCache = new Map();
-const DAY_MS = 86400000;
-
-// O front manda o dia que carregou. Se o pedido chegar depois da virada, o audio
-// continua sendo o da musica que ele esta tentando adivinhar (so hoje ou ontem).
-function resolveDay(param, now) {
-  const yesterday = now - DAY_MS;
-  if (param === utcDay(yesterday)) return { day: utcDay(yesterday), ts: yesterday };
-  return { day: utcDay(now), ts: now };
-}
 
 // Responde pedidos com Range (o Safari exige para tocar audio).
 function sendAudio(req, res, buffer, maxAge) {
@@ -222,15 +225,19 @@ app.get('/api/preview', route(async (req, res) => {
   }
 
   const now = Date.now();
-  const { day, ts } = resolveDay(req.query.day, now);
+  // O front manda o dia que carregou. Se o pedido chegar depois da virada, o audio
+  // continua sendo o da musica que ele esta tentando adivinhar (so hoje ou ontem).
+  const today = calendar.gameDay(now);
+  const day = calendar.previewDay(req.query.day, now);
   const audioCacheKey = `${day}:${mode}`;
   // Sem o dia no endereco, o navegador so pode guardar o audio ate a virada.
-  const maxAge = day === utcDay(now) ? secondsUntilNextDay(now) : 3600;
+  const maxAge = day === today ? calendar.secondsToNextDay(now) : 3600;
 
   if (audioCache.has(audioCacheKey)) return sendAudio(req, res, audioCache.get(audioCacheKey), maxAge);
 
-  const track = category.tracks[dayIdx(category.tracks.length, ts)];
-  const fresh = await freshPreview(track);
+  const track = calendar.entry(mode, day, category.tracks);
+  if (!track) return res.status(503).json({ error: CALENDAR_ERROR });
+  const fresh = await freshPreview(track, day);
   if (!fresh.preview) return res.status(502).json({ error: AUDIO_ERROR });
 
   try {
@@ -242,7 +249,7 @@ app.get('/api/preview', route(async (req, res) => {
       throw new Error(`resposta invalida (${type || 'sem tipo'}, ${buffer.length} bytes)`);
     }
 
-    const keep = [utcDay(now), utcDay(now - DAY_MS)];
+    const keep = [today, addDays(today, -1)];
     for (const [key] of audioCache) {
       if (!keep.some(d => key.startsWith(d))) audioCache.delete(key);
     }
@@ -251,7 +258,7 @@ app.get('/api/preview', route(async (req, res) => {
   } catch (err) {
     console.warn(`Deezer: audio do modo "${mode}" falhou (${err.message})`);
     // O link pode ter expirado: a proxima tentativa pede um novo ao Deezer.
-    previewCache.delete(previewKey(track, now));
+    previewCache.delete(previewKey(track, day));
     res.status(502).json({ error: AUDIO_ERROR });
   }
 }));
@@ -265,10 +272,11 @@ app.get('/api/today', (req, res) => {
   }
 
   const now = Date.now();
-  const idx = dayIdx(category.tracks.length, now);
-  const track = category.tracks[idx];
+  const day = calendar.gameDay(now);
+  const track = calendar.entry(mode, day, category.tracks);
+  if (!track) return res.status(503).json({ error: CALENDAR_ERROR });
   // Nao espera o Deezer: a capa do seed serve, e o audio vem do /api/preview.
-  const cached = previewCache.get(previewKey(track, now));
+  const cached = previewCache.get(previewKey(track, day));
 
   res.json({
     title: track.title,
@@ -276,9 +284,9 @@ app.get('/api/today', (req, res) => {
     album: track.album,
     cover: cached?.cover || track.cover,
     mode: mode,
-    day: utcDay(now),
-    nextDayIn: secondsUntilNextDay(now),
-    dayNumber: idx + 1,
+    day,
+    nextDayIn: calendar.secondsToNextDay(now),
+    dayNumber: track.number,
   });
 });
 
@@ -323,7 +331,9 @@ app.post('/api/reload', (req, res) => {
   }
   try {
     loadTracks();
-    // A lista nova pode mudar a musica do dia: descarta o audio e os links antigos.
+    // A lista nova nao muda os dias ja sorteados; so entra nas proximas voltas.
+    calendar.sync(tracksData, Date.now());
+    // Descarta o audio e os links guardados, que podem ter vencido.
     audioCache.clear();
     previewCache.clear();
     res.json({ ok: true });
