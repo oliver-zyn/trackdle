@@ -16,6 +16,9 @@
 # tunel e nao faz deploy de outro app. O deploy roda desligado da conexao: se
 # ela cair no meio, ele vai ate o fim no servidor, e o resultado fica no
 # apps/trackdle/deploys.log da VPS.
+#
+# Antes do build roda a mesma verificacao dos PRs (ci.yml). As actions ficam
+# presas pelo sha do commit (versao no comentario).
 name: deploy
 
 on:
@@ -32,7 +35,16 @@ env:
   IMAGE: ghcr.io/${{ github.repository }} # o GHCR exige minusculas
 
 jobs:
+  # A mesma verificacao de todo PR (ci.yml): se ela falhar, nada e publicado.
+  # Sem segredo, sem environment e com o token so de leitura.
+  verificar:
+    if: github.ref == 'refs/heads/master'
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   build:
+    needs: verificar
     # O workflow_dispatch deixa escolher a branch: so a master vai para producao.
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
@@ -43,20 +55,22 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - id: tag
         run: echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: docker/build-push-action@v7
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           push: true
