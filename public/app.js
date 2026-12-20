@@ -321,6 +321,25 @@ function stopAudio() {
 let debounceTimer = null;
 let searchController = null;
 
+// Mesma regra do normalize() do server.js: mudou um, mude o outro.
+function normalize(s) {
+  return String(s || '').toLowerCase()
+    .replace(/\s*\(.*?\)\s*/g, '')
+    .replace(/\s+-\s+.*$/, '')
+    .replace(/\s*\b(feat|ft)\b\.?.*$/, '')
+    .trim();
+}
+
+// Mesma chave que o /api/search usa para juntar as copias de uma musica.
+function trackKey(title, artist) {
+  return `${normalize(title)}|${normalize(artist)}`;
+}
+
+function alreadyTried(track) {
+  const key = trackKey(track.title, track.artist);
+  return guesses.some(g => !g.skipped && trackKey(g.title, g.artist) === key);
+}
+
 function handleInput(val) {
   activeIdx = -1;
   if (debounceTimer) clearTimeout(debounceTimer);
@@ -412,12 +431,9 @@ document.addEventListener('click', e => {
 function commitGuess(idx) {
   if (phase !== 'playing') return;
   const picked  = sugs[idx];
-  // Mesma regra do normalize() do server.js.
-  const normalize = s => s.toLowerCase()
-    .replace(/\s*\(.*?\)\s*/g, '')
-    .replace(/\s+-\s+.*$/, '')
-    .replace(/\s*\b(feat|ft)\b\.?.*$/, '')
-    .trim();
+  if (!picked) return;
+  // A mesma musica de uma tentativa anterior nao gasta chance.
+  if (alreadyTried(picked)) { showToast('você já tentou essa'); return; }
   const correctArtist = normalize(picked.artist) === normalize(daily.artist);
   const correct = normalize(picked.title) === normalize(daily.title) && correctArtist;
   guesses.push({ title: picked.title, artist: picked.artist, correct, correctArtist, skipped: false });
