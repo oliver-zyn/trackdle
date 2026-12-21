@@ -1,0 +1,9 @@
+{
+  // Tipos do front (// @ts-check e JSDoc): so os do navegador.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "types": []
+  },
+  "include": ["public/js/**/*.js"]
+}

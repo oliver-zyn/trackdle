@@ -17,7 +17,7 @@ Jogo diário para quem gosta de música: ouça um trecho e descubra a música do
 ## Stack
 
 - Node.js 24.12+ e Express 5 (servidor e API), em TypeScript rodado direto pelo Node, sem passo de build
-- HTML, CSS e JavaScript puro no front (`public/`)
+- HTML, CSS e JavaScript puro no front, em módulos ES (`public/js/`), sem build
 - API pública do Deezer: músicas das playlists, capas, previews de 30 segundos e busca
 
 Projeto pessoal, sem vínculo com o Deezer.
@@ -58,15 +58,16 @@ Se o Deezer não responder, o jogo continua aberto e avisa no player e na busca;
 
 ```bash
 npm test        # testes automáticos (node:test, sem dependência nova)
-npm run check   # tipos do servidor (tsc, sem gerar arquivos) e sintaxe do public/app.js
+npm run check   # tipos do servidor e do front (tsc, sem gerar arquivos)
 ```
 
 Os testes ficam em `tests/` e levam poucos segundos (testado no Node 24). Não usam a internet nem os arquivos de produção: rodam com uma lista de músicas inventada, um calendário numa pasta temporária e um Deezer falso, e qualquer outro endereço falha na hora. Cobrem:
 
-- a normalização dos títulos ("ao vivo", remaster, "feat.", " - "), igual no servidor e no front;
+- a normalização dos títulos ("ao vivo", remaster, "feat.", " - "), num módulo só para o servidor e o navegador (`public/js/normalize.js`);
 - o relógio do jogo e a virada à meia-noite de Brasília, com o último dia antigo de 27 h;
 - as regras do calendário em 2 anos simulados (o mesmo `npm run conferir`);
-- as rotas da API: preview de hoje e de ontem, `Range` (206 e 416), modo inválido (como `__proto__`), busca sem repetidos, limite de buscas e reload.
+- as rotas da API: preview de hoje e de ontem, `Range` (206 e 416), modo inválido (como `__proto__`), busca sem repetidos, limite de buscas e reload;
+- o front: sequência, palpite e texto de compartilhar, o HTML sem atributos `on*` e os módulos servidos pelo app.
 
 O código do servidor fica em `src/`, em TypeScript, e o Node roda os `.ts` direto: o TypeScript só remove as anotações de tipo, então o `tsconfig.json` aceita apenas a sintaxe que some sem tradução (nada de `enum` ou `namespace`). O `typescript` e os `@types` são só de desenvolvimento, para o `npm run check`. Os módulos:
 

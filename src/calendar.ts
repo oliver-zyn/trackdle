@@ -24,6 +24,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { normalize } from '../public/js/normalize.js';
 import type { LooseTrack, Logger, Track, TracksData } from './types.ts';
 
 // Um dia do calendario, como fica gravado no calendar.json.
@@ -120,14 +121,8 @@ export function secondsToNextDay(now: number, start: string): number {
 
 // ---------- musicas ----------
 
-// Mesma regra do normalize() global em public/app.js: mudou um, mude o outro.
-export function normalize(s: string | null | undefined): string {
-  return (s || '').toLowerCase()
-    .replace(/\s*\(.*?\)\s*/g, '')
-    .replace(/\s+-\s+.*$/, '')
-    .replace(/\s*\b(feat|ft)\b\.?.*$/, '')
-    .trim();
-}
+// O normalize() e o mesmo do palpite no navegador, por isso mora em public/js/.
+export { normalize };
 
 // Versoes ("ao vivo", "remaster") contam como a mesma musica.
 export function songKey(t: { title: string; artist: string }): string {

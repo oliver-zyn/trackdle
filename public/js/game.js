@@ -1,0 +1,261 @@
+// @ts-check
+// Rodada: carregar o modo, mostrar o jogo, palpites e pular.
+
+import { fetchToday, LoadError, LOAD_ERRORS } from './api.js';
+import { byId, imgById, inputById, esc, showConfetti, showToast, showView } from './dom.js';
+import { albumName, hideModal, showModal } from './modals.js';
+import { loadAudio, startAudio, stopAudio, updatePlayer } from './player.js';
+import {
+  BLUR_STEPS, BRIGHT_STEPS, MAX_GUESSES, alreadyTried, applyResult, judgeGuess, resultLabel,
+} from './rules.js';
+import { closeDropdown, resetSearch } from './search.js';
+import { game, today } from './state.js';
+import { dayResult, loadState, loadStats, saveMode, saveState, saveStats } from './storage.js';
+
+/** @typedef {import('./types.js').Guess} Guess */
+/** @typedef {import('./types.js').Suggestion} Suggestion */
+
+const SUBTITLE = 'adivinhe a música do dia pelo trecho de áudio';
+let loadSeq = 0;
+
+/** Tela de erro da carga: texto em portugues e o subtitulo sem o "carregando...". @param {unknown} err */
+export function showLoadError(err) {
+  console.error('trackdle: falha ao carregar o jogo', err instanceof LoadError ? err.detail : err);
+  byId('error-msg').textContent = err instanceof LoadError ? err.message : LOAD_ERRORS.generic;
+  byId('logo-sub').textContent = SUBTITLE;
+  showView('error');
+}
+
+export function renderModes() {
+  const wrap = byId('mode-selector');
+  wrap.innerHTML = '';
+  game.modes.forEach(m => {
+    const btn = document.createElement('button');
+    btn.className = 'mode-btn' + (m.id === game.currentMode ? ' active' : '');
+    btn.textContent = m.name;
+    btn.title = m.description;
+    // O simbolo e so visual; o leitor de tela le o rotulo ("Rock, errou hoje").
+    const result = dayResult(m.id);
+    if (result) {
+      const st = document.createElement('span');
+      st.className = 'st ' + (result === 'won' ? 'ok' : 'no');
+      st.textContent = result === 'won' ? '\u2713' : '\u2717';
+      st.setAttribute('aria-hidden', 'true');
+      btn.appendChild(st);
+      btn.setAttribute('aria-label', resultLabel(m.name, result));
+    }
+    btn.addEventListener('click', () => switchMode(m.id));
+    wrap.appendChild(btn);
+  });
+}
+
+/** @param {string} mode */
+export async function switchMode(mode) {
+  // Ja aberto: nada a fazer. Na tela de erro, a pilula tenta de novo, mesmo que o daily seja
+  // deste modo (ele carregou antes, outro modo falhou e a volta tambem falhou).
+  const failed = !byId('view-error').classList.contains('hidden');
+  if (mode === game.currentMode && game.daily?.mode === mode && !failed) return;
+  // Cada modo guarda o proprio progresso: troca sem perguntar e retoma de onde parou.
+  hideModal();
+  stopAudio();
+  game.currentMode = mode;
+  saveMode(mode);
+  renderModes();
+  await loadDaily();
+}
+
+export async function loadDaily() {
+  // Se o jogador trocar de modo de novo antes da resposta, so a ultima vale.
+  const seq = ++loadSeq;
+  // Na troca de modo, o subtitulo e as pilulas ficam; so o jogo da lugar ao carregando.
+  showView('loading');
+
+  try {
+    byId('loading-msg').textContent = 'buscando faixa...';
+    const data = await fetchToday(game.currentMode);
+    if (seq !== loadSeq) return;
+    game.daily = { ...data, loadedAt: Date.now() };
+    // So com o dia do servidor da para marcar nas pilulas os modos jogados hoje.
+    renderModes();
+    byId('logo-sub').textContent = SUBTITLE;
+    byId('btn-stats').classList.remove('hidden');
+    initGame();
+    showView('game');
+  } catch (err) {
+    if (seq !== loadSeq) return;
+    showLoadError(err);
+  }
+}
+
+function initGame() {
+  resetSearch();
+  stopAudio();
+  const cover = imgById('cover-img');
+  cover.style.visibility = '';
+  cover.onerror = () => { cover.style.visibility = 'hidden'; };
+  cover.src = today().cover;
+  // O brilho dourado e da vitoria do modo anterior: o proximo comeca sem ele.
+  document.querySelector('.cover-frame')?.classList.remove('won');
+  byId('history').innerHTML = '';
+  inputById('ginput').value = '';
+  byId('modal').classList.add('hidden');
+  startAudio();
+
+  const saved = loadState();
+  if (saved && saved.guesses.length > 0) {
+    game.guesses = saved.guesses;
+    game.phase = saved.phase;
+    game.guesses.forEach(g => addGuessRow(g, false));
+    if (game.phase !== 'playing') {
+      byId('input-area').classList.add('hidden');
+      setTimeout(showModal, 600);
+    } else {
+      byId('input-area').classList.remove('hidden');
+    }
+  } else {
+    game.guesses = [];
+    game.phase = 'playing';
+    byId('input-area').classList.remove('hidden');
+  }
+
+  updateCover(); renderPips(); updatePlayer(); updateAttLeft();
+  updateResultButton();
+
+  if (game.phase === 'playing') focusInput(100);
+}
+
+/** @param {number} ms */
+function focusInput(ms) {
+  setTimeout(() => document.getElementById('ginput')?.focus(), ms);
+}
+
+function updateCover() {
+  const n = game.guesses.length;
+  const playing = game.phase === 'playing';
+  const b = playing ? BLUR_STEPS[Math.min(n, BLUR_STEPS.length - 1)] : 0;
+  const br = playing ? BRIGHT_STEPS[Math.min(n, BRIGHT_STEPS.length - 1)] : 1;
+  const img = imgById('cover-img');
+  img.style.filter = `blur(${b}px) brightness(${br})`;
+  const album = albumName();
+  img.alt = playing ? 'capa oculta - adivinhe a música'
+    : album ? `capa: ${album}` : 'capa do álbum';
+  byId('cover-scan').style.opacity = playing ? '1' : '0';
+}
+
+/** @param {boolean} [animateLast] */
+function renderPips(animateLast) {
+  const wrap = byId('pips');
+  wrap.innerHTML = '';
+  for (let i = 0; i < MAX_GUESSES; i++) {
+    const g = game.guesses[i];
+    const bg = !g ? 'rgba(255,255,255,0.12)' : g.correct ? '#5CB85C' : g.skipped ? '#555' : (g.correctArtist ? '#E8A020' : '#D95F5F');
+    const d = document.createElement('div');
+    d.className = 'pip';
+    if (animateLast && g && i === game.guesses.length - 1) d.classList.add('pop');
+    d.style.background = bg;
+    wrap.appendChild(d);
+  }
+}
+
+function updateAttLeft() {
+  const r = MAX_GUESSES - game.guesses.length;
+  byId('att-left').textContent =
+    `${r} tentativa${r !== 1 ? 's' : ''} restante${r !== 1 ? 's' : ''}`;
+}
+
+/** @param {number[]} pattern */
+function vibrate(pattern) {
+  if (navigator.vibrate) navigator.vibrate(pattern);
+}
+
+/**
+ * @param {Guess} g
+ * @param {boolean} animate
+ */
+function addGuessRow(g, animate) {
+  const hist = byId('history');
+  const row = document.createElement('div');
+  row.className = 'guess-row';
+  const sameArtist = !g.correct && !g.skipped && g.correctArtist;
+  if (sameArtist) row.classList.add('guess-row-artist');
+  if (!animate) row.style.animation = 'none';
+  const icon = g.correct ? '\u2713' : g.skipped ? '\u2013' : sameArtist ? '~' : '\u2717';
+  const color = g.correct ? '#5CB85C' : sameArtist ? '#E8A020' : g.skipped ? '#666' : '#D95F5F';
+  const text = g.skipped ? 'pulado' : `${esc(g.title ?? '')}  \u00B7  ${esc(g.artist ?? '')}`;
+  const tc = g.skipped ? 'rgba(245,240,232,0.28)' : 'rgba(245,240,232,0.82)';
+  row.innerHTML = `<span class="guess-icon" style="color:${color}">${icon}</span><span class="guess-text" style="color:${tc}">${text}</span>`;
+  hist.appendChild(row);
+}
+
+function updateResultButton() {
+  byId('btn-see-result').classList.toggle('hidden', game.phase === 'playing');
+}
+
+function recordResult() {
+  const stats = applyResult(loadStats(), {
+    day: game.daily?.day, won: game.phase === 'won', guessCount: game.guesses.length,
+  });
+  if (stats) saveStats(stats);
+  renderModes();
+}
+
+/**
+ * Fecha a rodada: grava o resultado e abre a janela.
+ * @param {'won' | 'lost'} phase
+ */
+function finish(phase) {
+  game.phase = phase;
+  updateCover(); updatePlayer(); saveState(); recordResult();
+  byId('input-area').classList.add('hidden');
+  updateResultButton();
+}
+
+/** Mostra a tentativa que acabou de entrar. */
+function showLastGuess() {
+  stopAudio(); renderPips(true); addGuessRow(game.guesses[game.guesses.length - 1], true); updateAttLeft();
+}
+
+/** @param {Suggestion} picked */
+export function commitGuess(picked) {
+  if (game.phase !== 'playing') return;
+  if (alreadyTried(picked, game.guesses)) { showToast('você já tentou essa'); return; }
+  const guess = judgeGuess(picked, today());
+  game.guesses.push(guess);
+
+  inputById('ginput').value = '';
+  resetSearch();
+  closeDropdown();
+  showLastGuess();
+
+  if (guess.correct) {
+    finish('won');
+    vibrate([50, 50, 50, 50, 100]);
+    document.querySelector('.cover-frame')?.classList.add('won');
+    showConfetti();
+    setTimeout(showModal, 1400);
+  } else if (game.guesses.length >= MAX_GUESSES) {
+    finish('lost');
+    vibrate([200]);
+    setTimeout(showModal, 1400);
+  } else {
+    updateCover(); updatePlayer(); saveState();
+    vibrate([30]);
+    focusInput(100);
+  }
+}
+
+export function skip() {
+  if (game.phase !== 'playing') return;
+  game.guesses.push({ skipped: true, correct: false });
+  showLastGuess();
+  if (game.guesses.length >= MAX_GUESSES) {
+    finish('lost');
+    setTimeout(showModal, 1400);
+  } else {
+    updateCover(); updatePlayer(); saveState();
+  }
+}
+
+export function retryAudio() {
+  loadAudio(true);
+}

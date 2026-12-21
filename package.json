@@ -9,7 +9,7 @@
     "start": "node src/server.ts",
     "seed": "node src/seed.ts",
     "conferir": "node scripts/conferir-calendario.js",
-    "check": "tsc --noEmit && node --check public/app.js",
+    "check": "tsc --noEmit && tsc -p tsconfig.front.json",
     "test": "node --test"
   },
   "engines": {

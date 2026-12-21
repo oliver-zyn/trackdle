@@ -1,0 +1,51 @@
+// @ts-check
+// Ponto de entrada: liga os eventos da pagina e carrega o jogo.
+
+import { fetchModes } from './api.js';
+import { byId, inputById } from './dom.js';
+import {
+  commitGuess, loadDaily, renderModes, retryAudio, showLoadError, skip, switchMode,
+} from './game.js';
+import { initModals, showHelp } from './modals.js';
+import { initVolume, setVolume, toggleMute, togglePlay } from './player.js';
+import { initSearch } from './search.js';
+import { game } from './state.js';
+import { markHelpSeen, savedMode, seenHelp } from './storage.js';
+
+async function init() {
+  initVolume();
+
+  try {
+    game.modes = await fetchModes();
+    if (!game.modes.find(m => m.id === game.currentMode)) {
+      game.currentMode = game.modes[0]?.id || 'popular';
+    }
+    renderModes();
+  } catch (err) {
+    showLoadError(err);
+    return;
+  }
+  // O loadDaily mostra o proprio erro. A ajuda fica fora do try: uma falha nela
+  // nao pode trocar o jogo pela tela de erro.
+  await loadDaily();
+
+  if (!seenHelp()) {
+    showHelp();
+    markHelpSeen();
+  }
+}
+
+game.currentMode = savedMode() || 'popular';
+initModals(switchMode);
+initSearch(commitGuess);
+byId('btn-retry').addEventListener('click', () => {
+  if (game.modes.length) loadDaily(); else init();
+});
+byId('btn-play').addEventListener('click', togglePlay);
+byId('volume-icon').addEventListener('click', toggleMute);
+const slider = inputById('volume-slider');
+slider.addEventListener('input', () => setVolume(slider.value));
+byId('btn-audio-retry').addEventListener('click', retryAudio);
+byId('btn-skip').addEventListener('click', skip);
+
+init();

@@ -1,4 +1,4 @@
-# Verificacao de todo pull request: tipos e sintaxe (npm run check), testes
+# Verificacao de todo pull request: tipos (npm run check), testes
 # (npm test) e um teste de fumaca da imagem de producao.
 #
 # O repo e publico e este workflow roda o codigo de qualquer PR, entao os jobs

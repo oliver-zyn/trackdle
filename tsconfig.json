@@ -1,8 +1,11 @@
 {
   // So confere os tipos (npm run check): o Node roda os .ts direto, sem build.
+  // O front tem o tsconfig.front.json, sem os tipos do Node.
   "compilerOptions": {
     "noEmit": true,
     "strict": true,
+    "allowJs": true,
+    "checkJs": true,
     "target": "esnext",
     "module": "nodenext",
     "types": ["node"],

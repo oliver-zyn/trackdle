@@ -1,0 +1,139 @@
+// @ts-check
+// Regras do jogo que nao dependem da tela nem do localStorage (testadas em tests/).
+
+import { normalize, trackKey } from './normalize.js';
+
+/** @typedef {import('./types.js').Guess} Guess */
+/** @typedef {import('./types.js').Phase} Phase */
+/** @typedef {import('./types.js').Stats} Stats */
+/** @typedef {import('./types.js').Suggestion} Suggestion */
+
+export const MAX_GUESSES = 5;
+export const AUDIO_SECS = [1, 2, 5, 10, 16, 30];
+export const BLUR_STEPS = [22, 14, 7, 3, 0.5, 0];
+export const BRIGHT_STEPS = [0.28, 0.45, 0.65, 0.82, 0.96, 1];
+
+/** @returns {Stats} */
+export function emptyStats() {
+  return { played: 0, won: 0, streak: 0, maxStreak: 0, dist: [0, 0, 0, 0, 0] };
+}
+
+/**
+ * Tempo UTC de um dia "YYYY-MM-DD" que existe no calendario, ou null.
+ * @param {unknown} day
+ * @returns {number | null}
+ */
+export function dayTime(day) {
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const [y, m, d] = day.split('-').map(Number);
+  const time = Date.UTC(y, m - 1, d);
+  // Date.UTC aceita 31/02 (vira 03/03) e le o ano 0050 como 1950: a data tem de voltar igual.
+  const date = new Date(time);
+  if (Number.isNaN(time) || date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return null;
+  return time;
+}
+
+/**
+ * Dia anterior ao dia do servidor, em UTC puro, sem o fuso do aparelho. Dia invalido: null.
+ * @param {unknown} day
+ */
+export function prevDay(day) {
+  const time = dayTime(day);
+  return time === null ? null : new Date(time - 86400000).toISOString().slice(0, 10);
+}
+
+// Campos novos nas estatisticas (as chaves continuam as mesmas):
+// lastWinDay: dia da ultima vitoria; lastPlayedDay: dia do ultimo resultado gravado.
+// Sem lastPlayedDay, a estatistica e antiga (de antes das datas): a sequencia vale como esta.
+
+/**
+ * @param {Stats} stats
+ * @param {string | undefined} day  dia do servidor
+ */
+export function currentStreak(stats, day) {
+  const yesterday = prevDay(day);
+  // Sem um dia valido do servidor nao da para comparar: mostra a sequencia salva.
+  if (!stats.lastPlayedDay || !yesterday) return stats.streak || 0;
+  // Comparacao de texto funciona com YYYY-MM-DD. Vitoria antes de ontem: a sequencia acabou.
+  return stats.lastWinDay && stats.lastWinDay >= yesterday ? stats.streak || 0 : 0;
+}
+
+/**
+ * Estatisticas depois de uma rodada terminada, ou null quando o resultado nao conta:
+ * so grava dia valido e posterior ao ultimo gravado. O mesmo dia (recarregar, outra aba) ou
+ * um dia anterior (aba aberta desde ontem, dia do servidor que voltou) nao conta.
+ * @param {Stats} stats
+ * @param {{ day: string | undefined, won: boolean, guessCount: number }} result
+ * @returns {Stats | null}
+ */
+export function applyResult(stats, { day, won, guessCount }) {
+  if (!day || dayTime(day) === null || (stats.lastPlayedDay && day <= stats.lastPlayedDay)) return null;
+  const next = { ...stats, dist: [...stats.dist] };
+  next.played++;
+  if (won) {
+    next.won++;
+    // Continua so se a ultima vitoria foi ontem. Na estatistica antiga, sem data, soma 1
+    // para ninguem perder a sequencia na publicacao.
+    const keeps = !stats.lastPlayedDay || stats.lastWinDay === prevDay(day);
+    next.streak = keeps ? (stats.streak || 0) + 1 : 1;
+    if (next.streak > (next.maxStreak || 0)) next.maxStreak = next.streak;
+    next.dist[guessCount - 1]++;
+    next.lastWinDay = day;
+  } else {
+    next.streak = 0;
+  }
+  next.lastPlayedDay = day;
+  return next;
+}
+
+/**
+ * Julga um palpite contra a musica do dia.
+ * @param {Suggestion} picked
+ * @param {Suggestion} answer
+ * @returns {Guess}
+ */
+export function judgeGuess(picked, answer) {
+  const correctArtist = normalize(picked.artist) === normalize(answer.artist);
+  const correct = normalize(picked.title) === normalize(answer.title) && correctArtist;
+  return { title: picked.title, artist: picked.artist, correct, correctArtist, skipped: false };
+}
+
+/**
+ * A mesma musica de uma tentativa anterior nao gasta chance.
+ * @param {Suggestion} track
+ * @param {Guess[]} guesses
+ */
+export function alreadyTried(track, guesses) {
+  const key = trackKey(track.title, track.artist);
+  return guesses.some(g => !g.skipped && trackKey(g.title, g.artist) === key);
+}
+
+/**
+ * Texto de compartilhar.
+ * @param {{ dayNumber: number, modeName: string, guesses: Guess[], phase: Phase, url: string }} game
+ */
+export function shareText({ dayNumber, modeName, guesses, phase, url }) {
+  const emojis = guesses.map(g => g.correct ? '\u{1F7E9}' : g.skipped ? '\u2B1C' : (g.correctArtist ? '\u{1F7E8}' : '\u{1F7E5}')).join('');
+  const score = phase === 'won' ? `${guesses.length}/${MAX_GUESSES}` : `X/${MAX_GUESSES}`;
+  return `TRACKDLE #${dayNumber} (${modeName})\n${emojis}\n${score}\n${url}`;
+}
+
+/**
+ * "HH:MM:SS" ate a proxima musica, ou null quando o tempo acabou.
+ * @param {number} ms
+ */
+export function formatRemaining(ms) {
+  if (!(ms > 0)) return null;
+  const h = String(Math.floor(ms / 3600000)).padStart(2, '0');
+  const m = String(Math.floor((ms % 3600000) / 60000)).padStart(2, '0');
+  const s = String(Math.floor((ms % 60000) / 1000)).padStart(2, '0');
+  return `${h}:${m}:${s}`;
+}
+
+/**
+ * @param {string} name
+ * @param {Phase} result
+ */
+export function resultLabel(name, result) {
+  return `${name}, ${result === 'won' ? 'acertou' : 'errou'} hoje`;
+}
