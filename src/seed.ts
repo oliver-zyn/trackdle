@@ -1,17 +1,37 @@
-const fs = require('fs');
-const path = require('path');
-const { CATEGORIES } = require('./src/categories');
+// Gera o tracks.json com as musicas das playlists do Deezer (src/categories.ts).
+//   node src/seed.ts               gera de novo
+//   node src/seed.ts --if-missing  so se o arquivo nao existir ou estiver invalido
+import fs from 'node:fs';
+import path from 'node:path';
+import { CATEGORIES } from './categories.ts';
+import { tracksFileFrom } from './config.ts';
+import type { Track, TracksData } from './types.ts';
 
-async function fetchPlaylistTracks(playlistId) {
-  const tracks = [];
-  let url = `https://api.deezer.com/playlist/${playlistId}/tracks?limit=100`;
+// Faixa como vem do Deezer (/playlist/<id>/tracks).
+interface DeezerTrack {
+  id: number;
+  title?: string;
+  preview?: string;
+  artist?: { name: string };
+  album?: { title?: string; cover?: string; cover_big?: string; cover_xl?: string };
+}
+
+interface SeedCategory {
+  name: string;
+  description: string;
+  tracks: Track[];
+}
+
+async function fetchPlaylistTracks(playlistId: number): Promise<DeezerTrack[]> {
+  const tracks: DeezerTrack[] = [];
+  let url: string | null = `https://api.deezer.com/playlist/${playlistId}/tracks?limit=100`;
 
   while (url) {
-    let res;
+    let res: Response;
     try {
       res = await fetch(url, { signal: AbortSignal.timeout(15000) });
     } catch (err) {
-      console.warn(`  [!] Falha ao buscar playlist ${playlistId}: ${err.message}`);
+      console.warn(`  [!] Falha ao buscar playlist ${playlistId}: ${(err as Error).message}`);
       break;
     }
     if (!res.ok) {
@@ -30,9 +50,9 @@ async function fetchPlaylistTracks(playlistId) {
   return tracks;
 }
 
-function extractTracks(rawTracks) {
-  const seen = new Set();
-  const tracks = [];
+function extractTracks(rawTracks: DeezerTrack[]): Track[] {
+  const seen = new Set<string>();
+  const tracks: Track[] = [];
 
   for (const t of rawTracks) {
     if (!t.title || !t.artist || !t.preview) continue;
@@ -55,22 +75,20 @@ function extractTracks(rawTracks) {
 }
 
 // Le o tracks.json atual; devolve null se nao existir ou estiver corrompido.
-function readExisting(filePath) {
+function readExisting(filePath: string): TracksData | null {
   if (!fs.existsSync(filePath)) return null;
   try {
     const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-    const hasTracks = Object.values(data).some(cat => cat?.tracks?.length > 0);
+    const hasTracks = Object.values<{ tracks?: unknown[] } | null>(data).some(cat => (cat?.tracks?.length ?? 0) > 0);
     return hasTracks ? data : null;
   } catch {
     return null;
   }
 }
 
-async function main() {
-  // Mesmo padrao do server.js: no container, aponta para o volume (/data/tracks.json).
-  const outPath = process.env.TRACKS_FILE
-    ? path.resolve(process.env.TRACKS_FILE)
-    : path.join(__dirname, 'tracks.json');
+async function main(): Promise<void> {
+  // Mesmo arquivo do servidor: no container, aponta para o volume (/data/tracks.json).
+  const outPath = tracksFileFrom(process.env);
   const existing = readExisting(outPath);
   if (process.argv.includes('--if-missing')) {
     if (existing) return;
@@ -82,18 +100,19 @@ async function main() {
   try {
     fs.accessSync(outDir, fs.constants.W_OK);
   } catch (err) {
-    console.error(`Nao foi possivel gravar ${outPath} (${err.code}). Confira se a pasta ${outDir} existe ` +
+    console.error(`Nao foi possivel gravar ${outPath} (${(err as NodeJS.ErrnoException).code}). Confira se a pasta ${outDir} existe ` +
       'e se o usuario do app pode escrever nela (na imagem Docker, o dono precisa ser o uid 1000).');
     process.exit(1);
   }
 
   console.log('TRACKDLE - Seed de musicas\n');
 
-  const result = {};
+  const result: Record<string, SeedCategory | TracksData[string]> = {};
+  const fresh: Record<string, SeedCategory> = {};
 
   for (const cat of CATEGORIES) {
     console.log(`[${cat.id}] ${cat.name}`);
-    const allTracks = [];
+    const allTracks: DeezerTrack[] = [];
 
     for (const pid of cat.playlists) {
       console.log(`  Buscando playlist ${pid}...`);
@@ -105,15 +124,16 @@ async function main() {
     const tracks = extractTracks(allTracks);
     console.log(`  = ${tracks.length} musicas unicas com preview\n`);
 
-    result[cat.id] = {
+    fresh[cat.id] = {
       name: cat.name,
       description: cat.description,
       tracks: tracks,
     };
+    result[cat.id] = fresh[cat.id];
   }
 
-  const warnings = [];
-  for (const [id, cat] of Object.entries(result)) {
+  const warnings: string[] = [];
+  for (const [id, cat] of Object.entries(fresh)) {
     if (cat.tracks.length === 0) {
       warnings.push(`[!] Categoria "${id}" ficou com 0 musicas!`);
     } else if (cat.tracks.length < 30) {
@@ -125,17 +145,18 @@ async function main() {
     console.warn('\n' + warnings.join('\n'));
   }
 
-  const totalTracks = Object.values(result).reduce((sum, c) => sum + c.tracks.length, 0);
+  const totalTracks = Object.values(fresh).reduce((sum, c) => sum + c.tracks.length, 0);
   if (totalTracks === 0) {
     console.error('\nNenhuma musica encontrada em nenhuma categoria. Abortando.');
     process.exit(1);
   }
 
   if (existing) {
-    for (const [id, cat] of Object.entries(result)) {
-      if (cat.tracks.length === 0 && existing[id]?.tracks?.length > 0) {
-        console.log(`  [!] Mantendo dados anteriores para "${id}" (${existing[id].tracks.length} musicas)`);
-        result[id] = existing[id];
+    for (const [id, cat] of Object.entries(fresh)) {
+      const before = existing[id];
+      if (cat.tracks.length === 0 && Array.isArray(before?.tracks) && before.tracks.length > 0) {
+        console.log(`  [!] Mantendo dados anteriores para "${id}" (${before.tracks.length} musicas)`);
+        result[id] = before;
       }
     }
   }
@@ -148,7 +169,7 @@ async function main() {
 
   console.log('\nResumo:');
   for (const [id, cat] of Object.entries(result)) {
-    console.log(`  ${id}: ${cat.tracks.length} musicas`);
+    console.log(`  ${id}: ${Array.isArray(cat.tracks) ? cat.tracks.length : 0} musicas`);
   }
 }
 

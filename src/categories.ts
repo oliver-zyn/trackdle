@@ -1,9 +1,16 @@
-// Modos do jogo. O seed.js usa as playlists para gerar o tracks.json; o server.js
-// usa o nome e a descricao no /api/modes, para que mudar um texto aqui valha sem
-// gerar o tracks.json de novo (o que mudaria as musicas dos proximos dias).
+// Modos do jogo. O src/seed.ts usa as playlists para gerar o tracks.json; o
+// servidor usa o nome e a descricao no /api/modes, para que mudar um texto aqui
+// valha sem gerar o tracks.json de novo (o que mudaria as musicas dos proximos dias).
 // O id e a chave do modo no tracks.json, no calendar.json e no localStorage: nao mude.
 // A descricao segue os textos da interface (minusculas com acento); o nome mantem a caixa.
-const CATEGORIES = [
+export interface GameCategory {
+  id: string;
+  name: string;
+  description: string;
+  playlists: number[];
+}
+
+export const CATEGORIES: readonly GameCategory[] = [
   {
     id: 'popular',
     name: 'Mais Populares',
@@ -35,5 +42,3 @@ const CATEGORIES = [
     playlists: [8291876982, 4888783264],
   },
 ];
-
-module.exports = { CATEGORIES };

@@ -1,16 +1,16 @@
-// Sobe o server.js de verdade (ponto de entrada) com uma lista inventada numa
+// Sobe o src/server.ts de verdade (ponto de entrada) com uma lista inventada numa
 // pasta temporaria: confere o que so ele faz (ambiente, carga do tracks.json,
 // calendario na subida e ligacao com o app). Nao chama o Deezer.
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('fs');
-const net = require('net');
-const path = require('path');
-const { spawn } = require('child_process');
-const { addDays, toDay } = require('../src/calendar');
-const { inventedTracks, tempDir } = require('./helpers');
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { addDays, toDay } from '../src/calendar.ts';
+import { inventedTracks, tempDir } from './helpers.js';
 
-const SERVER = path.join(__dirname, '..', 'server.js');
+const SERVER = path.join(import.meta.dirname, '..', 'src', 'server.ts');
 const realFetch = globalThis.fetch;
 
 function freePort() {
@@ -22,7 +22,7 @@ function freePort() {
   });
 }
 
-// Roda o server.js e espera ele subir ("Trackdle rodando") ou sair.
+// Roda o src/server.ts e espera ele subir ("Trackdle rodando") ou sair.
 function run(t, env) {
   const proc = spawn(process.execPath, [SERVER], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
@@ -61,7 +61,7 @@ function baseEnv(dir, port) {
   };
 }
 
-test('server.js: sobe com a lista e o calendário da pasta, e liga o app ao ambiente', async t => {
+test('src/server.ts: sobe com a lista e o calendário da pasta, e liga o app ao ambiente', async t => {
   const dir = tempDir(t);
   fs.writeFileSync(path.join(dir, 'tracks.json'), JSON.stringify(inventedTracks()));
   const port = await freePort();
@@ -96,18 +96,30 @@ test('server.js: sobe com a lista e o calendário da pasta, e liga o app ao ambi
   assert.equal((await realFetch(`${base}/api/today?mode=gama`)).status, 200);
 });
 
-test('server.js: sem o tracks.json, sai com erro', async t => {
+test('src/server.ts: sem o tracks.json, sai com erro', async t => {
   const dir = tempDir(t);
   const server = run(t, baseEnv(dir, await freePort()));
   assert.equal(await server.ready, 1);
   assert.match(server.output(), /Nao foi possivel carregar as musicas: .*não encontrado/);
 });
 
-test('server.js: sem poder gravar o calendário, sai com erro', async t => {
+test('src/server.ts: sem poder gravar o calendário, sai com erro', async t => {
   const dir = tempDir(t);
   fs.writeFileSync(path.join(dir, 'tracks.json'), JSON.stringify(inventedTracks()));
   const env = { ...baseEnv(dir, await freePort()), CALENDAR_FILE: path.join(dir, 'nao-existe', 'calendar.json') };
   const server = run(t, env);
   assert.equal(await server.ready, 1);
   assert.match(server.output(), /calendário: não foi possível iniciar/);
+});
+
+// No Windows o SIGTERM encerra o processo na hora, sem passar pelo handler: o
+// teste roda no CI (Linux) e no container.
+test('src/server.ts: no SIGTERM, fecha a porta e sai com 0', { skip: process.platform === 'win32' && 'SIGTERM sem handler no Windows' }, async t => {
+  const dir = tempDir(t);
+  fs.writeFileSync(path.join(dir, 'tracks.json'), JSON.stringify(inventedTracks()));
+  const server = run(t, baseEnv(dir, await freePort()));
+  assert.equal(await server.ready, undefined, server.output());
+  server.proc.kill('SIGTERM');
+  assert.equal(await server.exited, 0, server.output());
+  assert.match(server.output(), /SIGTERM recebido, encerrando\./);
 });

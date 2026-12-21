@@ -1,9 +1,9 @@
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('fs');
-const path = require('path');
-const vm = require('vm');
-const { normalize, songKey } = require('../src/calendar');
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { normalize, songKey } from '../src/calendar.ts';
 
 // Casos do CONTEXT.md: "ao vivo", remaster, "feat" e " - " contam como a mesma musica.
 const CASES = [
@@ -44,7 +44,7 @@ test('songKey: a versão ao vivo é a mesma música; outro artista não', () => 
 // Mudou um, mude o outro: este teste falha se os dois divergirem em algum dos
 // casos acima (textos, null e undefined; titulos e artistas sao sempre texto).
 test('normalize do front (public/app.js) igual ao do servidor', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf-8');
+  const source = fs.readFileSync(path.join(import.meta.dirname, '..', 'public', 'app.js'), 'utf-8');
   const startAt = source.indexOf('function normalize(');
   assert.ok(startAt >= 0, 'public/app.js sem function normalize(');
   let depth = 0;
