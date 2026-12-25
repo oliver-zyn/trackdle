@@ -56,7 +56,7 @@ Variáveis de ambiente (todas opcionais):
 | `TRACKS_FILE` | Caminho do `tracks.json`, lido pelo servidor e gravado pelo seed (padrão `tracks.json` na raiz do projeto). Na imagem Docker, `/data/tracks.json`. |
 | `CALENDAR_FILE` | Caminho do `calendar.json` (padrão: na mesma pasta do `tracks.json`). |
 | `CALENDAR_START` | Data em que começam o calendário embaralhado e a virada à meia-noite de Brasília (padrão `2027-01-12`). Só vale quando o `calendar.json` é criado; depois, vale a data gravada nele. No primeiro deploy depois dessa data, use uma data futura, senão a música do dia em andamento muda. |
-| `ARCHIVE_START` | Primeiro dia que aparece nos dias anteriores (padrão `2026-12-20`, a data em que o `calendar.json` de produção foi criado). Se o calendário for criado de novo com o site já no ar, use a data da criação: os dias antes dela são refeitos com a lista daquele momento e podem não ser os que foram jogados. |
+| `ARCHIVE_START` | Primeiro dia que aparece nos dias anteriores (padrão `2026-12-20`, a data em que o `calendar.json` de produção foi criado). Se o calendário for criado de novo com o site já no ar, use o dia seguinte ao da criação: até ela, os dias são refeitos com a lista daquele momento e podem não ter a música que foi jogada. |
 
 Se o Deezer não responder, o jogo continua aberto e avisa no player e na busca; o botão "tentar de novo" recarrega o áudio.
 

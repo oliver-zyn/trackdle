@@ -502,7 +502,7 @@ export class Calendar {
     this.log.log(`calendário: criando ${this.file} (virada em ${start}).`);
     const today = gameDay(now, start);
     if (this.archiveStart < today) {
-      this.log.log(`calendário: dias antes de ${today} gravados com a lista atual; se o site já estava no ar, use ARCHIVE_START=${today} (veja o README).`);
+      this.log.log(`calendário: dias até ${today} gravados com a lista atual; se o site já estava no ar, use ARCHIVE_START=${addDays(today, 1)} (veja o README).`);
     }
     if (today >= start) {
       this.log.warn(`calendário: a virada (${start}) já passou; os dias desde ela foram sorteados de novo com a lista atual.`);

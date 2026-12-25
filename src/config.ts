@@ -48,7 +48,7 @@ export function readConfig(env: Env = process.env): Config {
     // Num primeiro deploy depois dessa data, use uma data futura no ambiente.
     calendarStart: env.CALENDAR_START || DEFAULT_START,
     // Primeiro dia que aparece nos dias anteriores. Se o calendar.json for criado de novo,
-    // use a data da criacao: os dias antes dela sao refeitos com a lista daquele momento.
+    // use o dia seguinte ao da criacao: ate ela, os dias sao refeitos com a lista do momento.
     archiveStart: env.ARCHIVE_START || DEFAULT_ARCHIVE_START,
     warnings,
   };
