@@ -15,6 +15,7 @@ A música, a capa e os palpites da imagem são inventados.
 - A cada erro ou pulo, o trecho fica mais longo (1, 2, 5, 10 e 16 segundos) e a capa do álbum fica menos borrada.
 - Cores das tentativas: verde é acerto, amarelo é artista certo com a música errada, vermelho é erro e cinza é pulo.
 - No fim, compartilhe o resultado em emojis e acompanhe as estatísticas (vitórias, sequência e distribuição de tentativas). O link compartilhado abre o mesmo modo (`/?mode=rock`, por exemplo), e o botão "ouvir no deezer" leva à música inteira.
+- Perdeu um dia? O botão "dias anteriores", no fim da página do jogo, abre a música de qualquer um dos últimos 30 dias, em cada modo. Esses jogos não contam para a sequência nem para as estatísticas, e a lista mostra os dias já jogados e o resultado.
 - A música muda à meia-noite no horário de Brasília. Antes de 12/01/2027 (a data de virada do calendário), mudava à meia-noite UTC, 21h em Brasília.
 - O mesmo artista não volta antes de 7 dias (vale também para o convidado do título, como em "feat."), e uma música só repete depois de passar por todas as outras do modo.
 
@@ -50,11 +51,12 @@ Variáveis de ambiente (todas opcionais):
 | Variável | Para quê |
 |---|---|
 | `PORT` | Porta do servidor (padrão `3000`). |
-| `TRUST_PROXY` | Quantos proxies ficam na frente do app. Use `1` em hospedagens como Render e Railway, para os limites valerem por jogador: por minuto, 60 buscas novas e 20 downloads de áudio. O que já está em cache não conta, e no IPv6 vale a rede `/64`. |
+| `TRUST_PROXY` | Quantos proxies ficam na frente do app. Use `1` em hospedagens como Render e Railway, para os limites valerem por jogador: por minuto, 60 buscas novas, 20 downloads do áudio de hoje e 20 dos dias anteriores. O que já está em cache não conta, e no IPv6 vale a rede `/64`. |
 | `RELOAD_SECRET` | Libera o `POST /api/reload` (header `x-reload-secret`), que relê o `tracks.json` sem reiniciar o servidor. |
 | `TRACKS_FILE` | Caminho do `tracks.json`, lido pelo servidor e gravado pelo seed (padrão `tracks.json` na raiz do projeto). Na imagem Docker, `/data/tracks.json`. |
 | `CALENDAR_FILE` | Caminho do `calendar.json` (padrão: na mesma pasta do `tracks.json`). |
 | `CALENDAR_START` | Data em que começam o calendário embaralhado e a virada à meia-noite de Brasília (padrão `2027-01-12`). Só vale quando o `calendar.json` é criado; depois, vale a data gravada nele. No primeiro deploy depois dessa data, use uma data futura, senão a música do dia em andamento muda. |
+| `ARCHIVE_START` | Primeiro dia que aparece nos dias anteriores (padrão `2026-12-20`, a data em que o `calendar.json` de produção foi criado). Se o calendário for criado de novo com o site já no ar, use a data da criação: os dias antes dela são refeitos com a lista daquele momento e podem não ser os que foram jogados. |
 
 Se o Deezer não responder, o jogo continua aberto e avisa no player e na busca; o botão "tentar de novo" recarrega o áudio.
 
@@ -70,6 +72,7 @@ Os testes ficam em `tests/` e levam poucos segundos (testado no Node 24). Não u
 - a normalização dos títulos ("ao vivo", remaster, "feat.", entre parênteses, colchetes ou depois de hífen ou travessão), num módulo só para o servidor e o navegador (`public/js/normalize.js`);
 - o relógio do jogo e a virada à meia-noite de Brasília, com o último dia antigo de 27 h;
 - as regras do calendário em 2 anos simulados (o mesmo `npm run conferir`);
+- os dias anteriores: a mesma música e o mesmo "#número" de quando o dia era o de hoje, a janela de 30 dias na virada, a recusa igual para hoje, futuro e data inválida, os limites, o teto do cache e, na tela falsa, a sequência e a rodada de hoje sem mudança;
 - as rotas da API: preview de hoje e de ontem, um download só por dia e modo, `Range` (206 e 416), modo inválido (como `__proto__`), busca sem repetidos, limites por IP e reload;
 - o seed, com uma página do Deezer que falha;
 - a página aberta de um dia para o outro, o player e o jogo sem `localStorage`, numa tela falsa, sem navegador (`tests/tela.js`);
@@ -79,13 +82,13 @@ O código do servidor fica em `src/`, em TypeScript, e o Node roda os `.ts` dire
 
 - `src/server.ts`: ponto de entrada (`npm start`). Lê o ambiente (`src/config.ts`), carrega o `tracks.json` (`src/tracks.ts`), cria o calendário e chama o `listen`;
 - `src/app.ts`: cria o app Express sem abrir porta nem ler arquivos, com as rotas, os caches e a manutenção de hora em hora. Por isso os testes conseguem usá-lo direto;
-- `src/calendar.ts`: relógio do jogo e calendário da música do dia;
-- `src/deezer.ts`, `src/search.ts`, `src/audio.ts`, `src/limits.ts` e `src/modes.ts`: cliente do Deezer, busca sem repetidos, áudio com `Range`, limites por IP e validação do modo;
+- `src/calendar.ts`: relógio do jogo, calendário da música do dia e dias anteriores;
+- `src/deezer.ts`, `src/search.ts`, `src/audio.ts`, `src/limits.ts` e `src/modes.ts`: cliente do Deezer, busca sem repetidos, áudio com `Range` e cache com teto, limites por IP e validação do modo;
 - `src/seed.ts` e `src/categories.ts`: o seed e os modos do jogo.
 
 ## Deploy
 
-Não há banco de dados: as músicas ficam no `tracks.json`, a música de cada dia no `calendar.json`, e o áudio do dia, os links de preview e as buscas ficam em cache na memória. Guarde os dois arquivos de produção no backup: sem o `calendar.json`, os próximos dias seriam sorteados de novo. Se voltar para uma versão sem calendário antes da data de virada, renomeie o `calendar.json` antes de subir esta versão de novo: ele guarda os dias antigos com a lista da época e a data de virada gravada.
+Não há banco de dados: as músicas ficam no `tracks.json`, a música de cada dia no `calendar.json`, e o áudio do dia, até 24 MB de áudio dos dias anteriores, os links de preview e as buscas ficam em cache na memória. Guarde os dois arquivos de produção no backup: sem o `calendar.json`, os próximos dias seriam sorteados de novo. Se voltar para uma versão sem calendário antes da data de virada, renomeie o `calendar.json` antes de subir esta versão de novo: ele guarda os dias antigos com a lista da época e a data de virada gravada.
 
 ### Docker
 
