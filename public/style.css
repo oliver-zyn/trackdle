@@ -526,6 +526,9 @@ body {
   font-weight: 700;
   cursor: pointer;
 }
+.modal .btn-new-day {
+  margin-bottom: 10px;
+}
 
 .history {
   display: flex;
