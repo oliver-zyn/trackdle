@@ -188,6 +188,8 @@ function syncField() {
   const input = inputById('ginput');
   const open = searchState === 'results' && !byId('dropdown').classList.contains('hidden');
   input.setAttribute('aria-expanded', String(open));
+  // A lista so existe na pagina com os resultados na tela.
+  if (open) input.setAttribute('aria-controls', 'sug-list'); else input.removeAttribute('aria-controls');
   if (open && activeIdx >= 0) input.setAttribute('aria-activedescendant', `sug-${activeIdx}`);
   else input.removeAttribute('aria-activedescendant');
   document.querySelectorAll('.sug-item').forEach((el, i) =>

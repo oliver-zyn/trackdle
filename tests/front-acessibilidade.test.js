@@ -48,9 +48,10 @@ test('contraste: a conta bate com os extremos conhecidos', () => {
 test('contraste: todo texto usa uma cor com pelo menos 4,5:1', () => {
   // Da pagina, das janelas, do player, da lista de sugestoes e das pilulas dos modos.
   const dark = [tokens['--bg'], tokens['--surface'], tokens['--surface2'], '#1c1a16', over('rgba(255, 255, 255, 0.05)', tokens['--bg'])];
+  const highlighted = over('rgba(232, 160, 32, 0.14)', '#1c1a16');
   const bases = {
     '--text': [...dark, over('rgba(217, 95, 95, 0.08)', tokens['--surface2']), over('rgba(255, 255, 255, 0.1)', tokens['--surface'])],
-    '--soft': dark, '--muted': dark, '--amber': dark, '--green': dark, '--red': dark,
+    '--soft': dark, '--muted': [...dark, highlighted], '--amber': [...dark, highlighted], '--green': dark, '--red': dark,
     '--ink': [tokens['--amber']],
   };
   for (const [token, list] of Object.entries(bases)) {
@@ -64,9 +65,23 @@ test('contraste: todo texto usa uma cor com pelo menos 4,5:1', () => {
     for (const [, value] of body.matchAll(/(?:^|[;\s])color:\s*([^;]+);/g)) {
       const token = value.match(/^var\((--[\w-]+)\)$/)?.[1] ?? value;
       assert.ok(token in bases, `${selectors.join(', ')}: ${value}`);
+      // A cor escura so se le sobre o ambar, no proprio seletor ou no botao que o contem.
+      if (token === '--ink' && !selectors.includes('.mode-btn.active .st')) {
+        assert.match(body, /background:\s*var\(--amber\)/, selectors.join(', '));
+      }
     }
   }
-  assert.equal(/style="color/.test(scripts + html), false);
+  assert.equal(/style="color|\.style\.color/.test(scripts + html), false);
+});
+
+test('contraste: nenhum texto é apagado com opacidade', () => {
+  const faded = rules
+    .filter(([, body]) => Number(body.match(/(?:^|[;\s])opacity:\s*([\d.]+)/)?.[1] ?? 1) < 1)
+    .flatMap(([selectors]) => selectors)
+    // Quadros de animacao terminam em 1 ou somem com o elemento.
+    .filter(s => !/^(from|to|\d+%)$/.test(s));
+  // Texto escuro sobre ambar, que tem folga; o play so tem icone.
+  assert.deepEqual(faded, ['.btn-retry:hover', '.btn-play:disabled', '.btn-share:hover']);
 });
 
 test('toque: todo botão, link e campo tem pelo menos 44 px de altura', () => {
@@ -89,6 +104,11 @@ test('toque: todo botão, link e campo tem pelo menos 44 px de altura', () => {
     assert.ok(names.split(/\s+/).some(c => tall.has(`.${c}`)), names);
   }
   assert.ok(tall.has('.next-grid button'));
+  // Os botoes so com icone nao tem texto que garanta a largura.
+  for (const [selector, width] of [['.btn-header', 'var(--tap)'], ['.btn-mute', 'var(--tap)'], ['.btn-play', '46px']]) {
+    const body = rules.find(([s]) => s.includes(selector))[1];
+    assert.equal(body.match(/(?:^|[;\s])width:\s*([^;]+);/)?.[1], width, selector);
+  }
 });
 
 test('janelas: cada uma é um diálogo com título e recebe o foco', () => {
@@ -108,7 +128,6 @@ test('leitor de tela: a busca é uma lista de opções e o volume tem nome', () 
   const field = html.match(/<input\s[^>]*id="ginput"[^>]*>/)[0];
   assert.match(field, /role="combobox"/);
   assert.match(field, /aria-label="/);
-  assert.match(field, /aria-controls="sug-list"/);
   assert.match(html, /id="search-status" role="status"/);
   assert.match(html.match(/<input\s[^>]*id="volume-slider"[^>]*>/)[0], /aria-label="volume"/);
   assert.match(html.match(/<button\s[^>]*id="btn-mute"[^>]*>/)[0], /aria-label="/);

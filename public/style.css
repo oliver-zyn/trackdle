@@ -768,6 +768,9 @@ body {
   font-size: 26px;
   margin-bottom: 10px;
 }
+.modal-title.won {
+  color: var(--amber);
+}
 .modal-album {
   font-size: 16px;
   margin-bottom: 4px;

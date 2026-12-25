@@ -52,7 +52,7 @@ export function showModal() {
   cover.onerror = () => { cover.style.display = 'none'; };
   cover.src = daily.cover;
   byId('modal-title').textContent = won ? 'acertou!' : 'era essa!';
-  byId('modal-title').style.color = won ? '#E8A020' : '#F5F0E8';
+  byId('modal-title').classList.toggle('won', won);
   byId('modal-album').textContent = daily.title;
   byId('modal-artist').textContent = daily.artist;
   // Sem album, a linha some em vez de ficar "álbum: ".
@@ -118,6 +118,7 @@ function renderNext() {
 
 export function hideModal() {
   closeDialog('modal');
+  renderDeezerLink(null);
   if (countdownInterval) { clearInterval(countdownInterval); countdownInterval = 0; }
 }
 
