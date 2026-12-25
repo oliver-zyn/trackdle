@@ -29,7 +29,8 @@ export function clientKey(ip: string | undefined): string {
 export interface RateLimit {
   // Conta mais um pedido; false quando o IP passou do limite do minuto.
   allow: (ip: string | undefined) => boolean;
-  prune: () => void;
+  // Esquece os IPs cujo minuto ja passou; devolve quantos ficaram.
+  prune: () => number;
 }
 
 export function createRateLimit(maxPerMin: number, now: () => number): RateLimit {
@@ -50,8 +51,9 @@ export function createRateLimit(maxPerMin: number, now: () => number): RateLimit
     prune() {
       const time = now();
       for (const [key, entry] of entries) {
-        if (time - entry.start > WINDOW_MS) entries.delete(key);
+        if (time - entry.start >= WINDOW_MS) entries.delete(key);
       }
+      return entries.size;
     },
   };
 }

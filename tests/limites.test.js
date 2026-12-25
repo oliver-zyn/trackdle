@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clientKey } from '../src/limits.ts';
+import { clientKey, createRateLimit } from '../src/limits.ts';
 
 test('limite por IP: IPv4, IPv4 dentro de IPv6 e rede /64', () => {
   const cases = {
@@ -17,4 +17,16 @@ test('limite por IP: IPv4, IPv4 dentro de IPv6 e rede /64', () => {
   };
   for (const [ip, key] of Object.entries(cases)) assert.equal(clientKey(ip), key, ip);
   assert.equal(clientKey(undefined), '');
+});
+
+test('limite por IP: esquece quem já passou do minuto', () => {
+  let time = 0;
+  const limit = createRateLimit(1, () => time);
+  assert.deepEqual([limit.allow('a'), limit.allow('a')], [true, false]);
+  time = 30000;
+  limit.allow('b');
+  assert.equal(limit.prune(), 2);
+  time = 60000;
+  assert.equal(limit.prune(), 1);
+  assert.deepEqual([limit.allow('a'), limit.allow('b')], [true, false]);
 });

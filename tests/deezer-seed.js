@@ -11,10 +11,11 @@ globalThis.fetch = async url => {
   const page = Number(u.searchParams.get('index') || 0) / 100;
   if (id === failId && page === failPage && failures < failTimes) {
     failures++;
-    // Os tres jeitos de o Deezer falhar: rede, HTTP e erro com HTTP 200.
-    if (failures % 3 === 0) throw new Error('falha simulada');
-    if (failures % 3 === 1) return new Response('fora', { status: 503 });
-    return json({ error: { code: 4, message: 'Quota limit exceeded' } });
+    // Os jeitos de o Deezer falhar: HTTP, erro com HTTP 200, resposta sem lista e rede.
+    if (failures === 1) return new Response('fora', { status: 503 });
+    if (failures === 2) return json({ error: { code: 4, message: 'Quota limit exceeded' } });
+    if (failures === 3) return json({});
+    throw new Error('falha simulada');
   }
   const data = Array.from({ length: 100 }, (_, i) => ({
     id: id + page * 100 + i, title: `Nova ${id} ${page * 100 + i}`, preview: 'p', artist: { name: `Artista ${i}` }, album: {},

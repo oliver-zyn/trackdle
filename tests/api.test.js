@@ -251,6 +251,15 @@ test('/api/preview: 502 quando o áudio do Deezer falha', async t => {
   assert.deepEqual(await res.json(), { error: AUDIO_ERROR });
 });
 
+test('/api/preview: depois de uma falha, pede um link novo em vez de repetir o vencido', async t => {
+  const deezer = fakeDeezer({ fail: ['cdn.teste.invalid'] });
+  const { get } = await startApp(t, { deezer });
+  assert.equal((await get('/api/preview?mode=alfa')).status, 502);
+  deezer.recover();
+  assert.equal((await get('/api/preview?mode=alfa')).status, 200);
+  assert.equal(deezer.calls.filter(c => c.includes('/track/')).length, 2);
+});
+
 test('/api/search: junta cópias e versões, até 5, na ordem do Deezer', async t => {
   const deezer = fakeDeezer({
     search: () => ({
