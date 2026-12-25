@@ -115,14 +115,16 @@ export function leavePast() {
 }
 
 /**
- * O dia escolhido na lista ja esta na tela, ou e o de uma rodada comecada antes da virada,
- * que ainda vale para a sequencia: volta para ela, em vez de abrir como dia anterior.
+ * O dia escolhido na lista ja esta na tela, ou e o da rodada que ainda vale para a sequencia
+ * (comecada antes da virada, ou com o servidor ja no dia seguinte e a pagina ainda nao):
+ * volta para ela, em vez de abrir como dia anterior.
  * @param {string} day
  * @returns {boolean}
  */
 export function resumeDay(day) {
-  if (game.past?.day === day) return true;
-  if (overdueRound(game.currentMode)?.day !== day) return false;
+  if (song().day === day) return true;
+  const { daily } = game;
+  if (daily?.day !== day || (dayOver(daily, Date.now()) && !overdueRound(game.currentMode))) return false;
   leavePast();
   return true;
 }

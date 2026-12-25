@@ -69,7 +69,8 @@ export function loadState() {
 export function saveState() {
   // Pagina aberta desde ontem: a rodada de hoje, feita em outra aba, nao pode sumir.
   const saved = savedRound();
-  if (dayTime(saved?.day) !== null && String(saved?.day) > todayKey()) return;
+  // A de ontem fica nos dias anteriores, com o resultado.
+  if (dayTime(saved?.day) !== null && String(saved?.day) > todayKey()) { keepPastRound(todayKey(), game); return; }
   write(stateKey(), JSON.stringify({
     day: todayKey(),
     guesses: game.guesses,
