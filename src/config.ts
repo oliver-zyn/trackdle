@@ -1,7 +1,7 @@
 // Configuracao do servidor e do seed, lida do ambiente. Sem efeito colateral:
 // devolve os valores e os avisos, e quem chama decide o que escrever no log.
 import path from 'node:path';
-import { DEFAULT_START } from './calendar.ts';
+import { DEFAULT_ARCHIVE_START, DEFAULT_START } from './calendar.ts';
 
 export interface Config {
   port: number | string;
@@ -10,6 +10,7 @@ export interface Config {
   tracksFile: string;
   calendarFile: string;
   calendarStart: string;
+  archiveStart: string;
   warnings: string[];
 }
 
@@ -46,6 +47,9 @@ export function readConfig(env: Env = process.env): Config {
     // Brasilia. So vale na criacao do calendar.json; depois, vale a gravada nele.
     // Num primeiro deploy depois dessa data, use uma data futura no ambiente.
     calendarStart: env.CALENDAR_START || DEFAULT_START,
+    // Primeiro dia que aparece nos dias anteriores. Se o calendar.json for criado de novo,
+    // use a data da criacao: os dias antes dela sao refeitos com a lista daquele momento.
+    archiveStart: env.ARCHIVE_START || DEFAULT_ARCHIVE_START,
     warnings,
   };
 }
