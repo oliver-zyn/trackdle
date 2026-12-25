@@ -22,31 +22,45 @@ interface SeedCategory {
   tracks: Track[];
 }
 
+interface PlaylistPage {
+  data: DeezerTrack[];
+  next?: string;
+}
+
+// Esperas entre as tentativas de uma pagina. A cota do Deezer se renova a cada 5 s.
+const RETRY_WAITS_MS = [2000, 6000];
+
+async function fetchPage(url: string): Promise<PlaylistPage> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const page = await res.json();
+  // O Deezer responde erro (cota, playlist apagada) com HTTP 200.
+  if (page.error) throw new Error(page.error.message || 'erro do Deezer');
+  if (!Array.isArray(page.data)) throw new Error('resposta sem lista de musicas');
+  return page;
+}
+
+async function fetchPageWithRetry(url: string): Promise<PlaylistPage> {
+  for (const wait of RETRY_WAITS_MS) {
+    try {
+      return await fetchPage(url);
+    } catch (err) {
+      console.warn(`  [!] ${(err as Error).message}; nova tentativa em ${wait / 1000} s`);
+      await new Promise<void>(resolve => { setTimeout(resolve, wait); });
+    }
+  }
+  return fetchPage(url);
+}
+
+// A playlist inteira ou um erro: uma parte dela nunca passa por completa.
 async function fetchPlaylistTracks(playlistId: number): Promise<DeezerTrack[]> {
   const tracks: DeezerTrack[] = [];
-  let url: string | null = `https://api.deezer.com/playlist/${playlistId}/tracks?limit=100`;
-
+  let url: string | undefined = `https://api.deezer.com/playlist/${playlistId}/tracks?limit=100`;
   while (url) {
-    let res: Response;
-    try {
-      res = await fetch(url, { signal: AbortSignal.timeout(15000) });
-    } catch (err) {
-      console.warn(`  [!] Falha ao buscar playlist ${playlistId}: ${(err as Error).message}`);
-      break;
-    }
-    if (!res.ok) {
-      console.warn(`  [!] Falha ao buscar playlist ${playlistId}: ${res.status}`);
-      break;
-    }
-    const data = await res.json();
-    if (data.error) {
-      console.warn(`  [!] Erro na playlist ${playlistId}: ${data.error.message}`);
-      break;
-    }
-    tracks.push(...(data.data || []));
-    url = data.next || null;
+    const page: PlaylistPage = await fetchPageWithRetry(url);
+    tracks.push(...page.data);
+    url = page.next;
   }
-
   return tracks;
 }
 
@@ -109,16 +123,26 @@ async function main(): Promise<void> {
 
   const result: Record<string, SeedCategory | TracksData[string]> = {};
   const fresh: Record<string, SeedCategory> = {};
+  const failed: string[] = [];
 
   for (const cat of CATEGORIES) {
     console.log(`[${cat.id}] ${cat.name}`);
     const allTracks: DeezerTrack[] = [];
 
-    for (const pid of cat.playlists) {
-      console.log(`  Buscando playlist ${pid}...`);
-      const tracks = await fetchPlaylistTracks(pid);
-      console.log(`  -> ${tracks.length} tracks`);
-      allTracks.push(...tracks);
+    try {
+      for (const pid of cat.playlists) {
+        console.log(`  Buscando playlist ${pid}...`);
+        const tracks = await fetchPlaylistTracks(pid);
+        console.log(`  -> ${tracks.length} tracks`);
+        allTracks.push(...tracks);
+      }
+    } catch (err) {
+      const before = existing?.[cat.id];
+      failed.push(cat.id);
+      console.error(`  [!] Playlist incompleta (${(err as Error).message}). ` +
+        `${before ? 'Mantendo a lista anterior' : 'Sem lista anterior'} do modo "${cat.id}".\n`);
+      if (before) result[cat.id] = before;
+      continue;
     }
 
     const tracks = extractTracks(allTracks);
@@ -130,6 +154,13 @@ async function main(): Promise<void> {
       tracks: tracks,
     };
     result[cat.id] = fresh[cat.id];
+  }
+
+  // Sem nenhuma lista anterior, gravar os outros modos esconderia a falha: a proxima
+  // subida acharia o arquivo (--if-missing) e o modo que falhou nunca entraria no jogo.
+  if (failed.length && !existing) {
+    console.error(`Falhou: ${failed.join(', ')}. Nada foi gravado; rode de novo.`);
+    process.exit(1);
   }
 
   const warnings: string[] = [];
@@ -170,6 +201,10 @@ async function main(): Promise<void> {
   console.log('\nResumo:');
   for (const [id, cat] of Object.entries(result)) {
     console.log(`  ${id}: ${Array.isArray(cat.tracks) ? cat.tracks.length : 0} musicas`);
+  }
+  if (failed.length) {
+    console.error(`\nFalhou: ${failed.join(', ')}. Esses modos nao mudaram; rode de novo.`);
+    process.exitCode = 1;
   }
 }
 

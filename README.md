@@ -35,7 +35,7 @@ npm install
 npm start
 ```
 
-Abra http://localhost:3000. Na primeira vez, o `npm start` roda o seed (`src/seed.ts`), que busca as músicas nas playlists do Deezer e grava o `tracks.json` (leva uns 10 segundos). Para atualizar a lista depois, rode `npm run seed`.
+Abra http://localhost:3000. Na primeira vez, o `npm start` roda o seed (`src/seed.ts`), que busca as músicas nas playlists do Deezer e grava o `tracks.json` (leva uns 10 segundos). Para atualizar a lista depois, rode `npm run seed`. Se uma playlist não vier inteira, mesmo depois de três tentativas por página, o modo dela fica com a lista anterior e o comando sai com erro; sem lista anterior, nada é gravado.
 
 Os modos ficam em `src/categories.ts`: o seed usa as playlists, e o servidor mostra o nome e a descrição de lá. Mudar o texto de um modo não exige rodar o seed de novo. O `id` é a chave do modo no `tracks.json`, no `calendar.json` e no navegador dos jogadores: não mude.
 
