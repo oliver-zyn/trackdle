@@ -7,14 +7,18 @@ import { game, today } from './state.js';
 import { savedVolume, saveVolume } from './storage.js';
 
 const audioEl = /** @type {HTMLAudioElement} */ (document.getElementById('audio'));
-let progressTimer = 0, isPlaying = false, audioReady = false, audioFailed = false;
+// readyState em que da para tocar (HTMLMediaElement.HAVE_FUTURE_DATA).
+const CAN_PLAY = 3;
+let progressTimer = 0, isPlaying = false, audioFailed = false, heard = false;
 
 const currentSecs = () => clipSecs(game.phase, game.guesses.length);
+
+/** O jogador ja tocou o trecho desta musica nesta pagina. */
+export const clipHeard = () => heard;
 
 /** @param {boolean} [retry] */
 export function loadAudio(retry) {
   const daily = today();
-  audioReady = false;
   audioFailed = false;
   byId('player-error').classList.add('hidden');
   // O dia vai no endereco: o navegador nao reaproveita o audio de ontem, e depois da
@@ -27,11 +31,10 @@ export function loadAudio(retry) {
 
 /** Audio da musica recem-carregada. */
 export function startAudio() {
-  audioEl.oncanplaythrough = () => {
-    audioReady = true;
-  };
+  heard = false;
+  audioEl.onplaying = startClock;
+  audioEl.onwaiting = holdClock;
   audioEl.onerror = () => {
-    audioReady = false;
     audioFailed = true;
     stopAudio();
     byId('player-error').classList.remove('hidden');
@@ -41,15 +44,20 @@ export function startAudio() {
 
 export function updatePlayer() {
   const n = game.guesses.length;
-  const secs = currentSecs();
   byId('round-label').textContent = game.phase === 'playing'
     ? `tentativa ${n + 1} de ${MAX_GUESSES}` : 'fim de jogo';
-  byId('dur-label').textContent = game.phase === 'playing'
-    ? `ouvir ${secs} segundo${secs !== 1 ? 's' : ''}` : 'ouvir trecho completo';
+  renderDuration(false);
   const btn = /** @type {HTMLButtonElement} */ (byId('btn-play'));
   btn.disabled = false;
   setPlaying(false);
   renderSteps();
+}
+
+/** @param {boolean} loading */
+function renderDuration(loading) {
+  const secs = currentSecs();
+  byId('dur-label').textContent = loading ? 'carregando áudio...'
+    : game.phase === 'playing' ? `ouvir ${secs} segundo${secs !== 1 ? 's' : ''}` : 'ouvir trecho completo';
 }
 
 // O toque durante o trecho para e volta ao inicio: o icone e o rotulo sao de parar, nao de pausa.
@@ -91,22 +99,17 @@ export function togglePlay() {
 }
 
 function playClip() {
-  if (progressTimer) clearTimeout(progressTimer);
-  const secs = currentSecs();
-  const fill = byId('progress-fill');
-
   if (audioFailed) {
     byId('player-error').classList.remove('hidden');
     showToast('áudio indisponível');
     return;
   }
-  if (!audioReady) {
-    showToast('carregando áudio...');
-    return;
-  }
-
-  audioEl.currentTime = 0;
-  audioEl.play().catch(err => {
+  heard = true;
+  setPlaying(true);
+  if (audioEl.readyState < CAN_PLAY) renderDuration(true);
+  // Sem esperar o audio carregar: o iPhone pode so carregar depois de um play() pedido no
+  // toque. O tempo do trecho comeca com o som (startClock), nao aqui.
+  audioEl.play().then(startClock, err => {
     // pause() ou load() antes de o play() comecar (parar, trocar de modo ou de trecho)
     // interrompe o pedido: nao e falha do audio, entao nao tem aviso. Se ninguem arrumou
     // o player (interrupcao que nao veio do stopAudio), ele volta ao inicio.
@@ -114,24 +117,63 @@ function playClip() {
       if (isPlaying && audioEl.paused) stopAudio();
       return;
     }
+    // Falha da carga: o onerror ja mostra o aviso no player.
+    if (audioEl.error) return;
     console.error('trackdle: erro ao tocar o audio', err);
     stopAudio();
     showToast('erro ao tocar áudio');
   });
-  setPlaying(true);
-  fill.style.transition = 'none'; fill.style.width = '0%';
+}
+
+function clearClock() {
+  if (progressTimer) { clearTimeout(progressTimer); progressTimer = 0; }
+}
+
+// Para a barra no ponto do trecho em que o som esta e devolve os segundos que faltam.
+function freezeBar() {
+  const secs = currentSecs();
+  const at = Math.min(audioEl.currentTime, secs);
+  const fill = byId('progress-fill');
+  fill.style.transition = 'none'; fill.style.width = `${barPercent(secs) * (at / secs)}%`;
+  return secs - at;
+}
+
+// O som comecou ou voltou de uma espera da rede: conta o que falta do trecho.
+function startClock() {
+  if (!isPlaying || audioEl.readyState < CAN_PLAY) return;
+  clearClock();
+  renderDuration(false);
+  const left = freezeBar();
+  progressTimer = window.setTimeout(endClock, left * 1000);
+  const timer = progressTimer;
   requestAnimationFrame(() => {
-    // Parou antes deste quadro (erro no play ou parada logo em seguida): a barra fica zerada.
-    if (!isPlaying) return;
-    fill.style.transition = `width ${secs}s linear`; fill.style.width = `${barPercent(secs)}%`;
+    // Parou ou recomecou antes deste quadro: a barra ja esta no lugar certo.
+    if (timer !== progressTimer) return;
+    const fill = byId('progress-fill');
+    fill.style.transition = `width ${left}s linear`; fill.style.width = `${barPercent(currentSecs())}%`;
   });
-  progressTimer = window.setTimeout(() => stopAudio(), secs * 1000);
+}
+
+// O som pode sair um pouco depois do evento "playing" (saida de audio ainda abrindo, fone sem
+// fio): se a posicao nao chegou ao fim do trecho, conta o que falta.
+function endClock() {
+  const missing = currentSecs() - audioEl.currentTime;
+  if (missing > 0.05 && !audioEl.paused && !audioEl.ended) startClock(); else stopAudio();
+}
+
+// A rede nao acompanhou: a espera nao gasta o tempo do trecho.
+function holdClock() {
+  if (!isPlaying) return;
+  clearClock();
+  freezeBar();
+  renderDuration(true);
 }
 
 export function stopAudio() {
-  if (progressTimer) { clearTimeout(progressTimer); progressTimer = 0; }
+  clearClock();
   audioEl.pause(); audioEl.currentTime = 0;
   setPlaying(false);
+  renderDuration(false);
   const fill = byId('progress-fill');
   fill.style.transition = 'width .4s'; fill.style.width = '0%';
 }

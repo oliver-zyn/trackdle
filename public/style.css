@@ -498,6 +498,38 @@ body {
   border-color: var(--red);
 }
 
+.day-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 12px;
+  border: 1px solid var(--amber);
+  border-radius: 8px;
+  background: rgba(232, 160, 32, 0.08);
+}
+.day-notice p {
+  flex: 1 1 210px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text);
+}
+.btn-new-day {
+  background: var(--amber);
+  color: var(--ink);
+  border: none;
+  border-radius: 8px;
+  min-height: var(--tap);
+  padding: 10px 16px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.modal .btn-new-day {
+  margin-bottom: 10px;
+}
+
 .history {
   display: flex;
   flex-direction: column;
@@ -585,9 +617,10 @@ body {
   border-radius: 9px;
   color: var(--text);
   font-family: var(--mono);
-  font-size: 14px;
+  /* Abaixo de 16px, o iPhone da zoom na pagina ao tocar no campo. */
+  font-size: 16px;
   min-height: var(--tap);
-  padding: 13px 16px;
+  padding: 12px 14px;
   outline: none;
   transition: border-color 0.2s;
 }
@@ -1122,5 +1155,18 @@ body {
   }
   to {
     opacity: 0;
+  }
+}
+
+/* Sem movimento: a barra do trecho continua, porque mostra o tempo que passa. */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.progress-fill),
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .confetti-container {
+    display: none;
   }
 }

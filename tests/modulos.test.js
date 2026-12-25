@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { uniqueTracks } from '../src/search.ts';
 import { getCategory, listModes } from '../src/modes.ts';
 import { createDeezer } from '../src/deezer.ts';
@@ -45,4 +46,9 @@ test('cliente do Deezer: erro com HTTP 200, HTTP de erro e tempo limite no pedid
   await assert.rejects(blank('/track/1'), /erro do Deezer/);
   const down = createDeezer(reply(new Response('', { status: 503 })));
   await assert.rejects(down('/track/1'), /HTTP 503/);
+});
+
+test('package-lock.json: pede a mesma versão do Node que o package.json', () => {
+  const read = file => JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), 'utf-8'));
+  assert.deepEqual(read('package-lock.json').packages[''].engines, read('package.json').engines);
 });

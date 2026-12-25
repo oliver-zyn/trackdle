@@ -87,14 +87,14 @@ function fakeDeezer({ search = () => ({ data: [] }), fail = [] } = {}) {
     if (audio) return new Response(fakeAudio(Number(audio[1])), { headers: { 'content-type': 'audio/mpeg' } });
     throw new Error(`endereco inesperado no Deezer falso: ${href}`);
   }
-  return { fetch: fetchFake, calls };
+  return { fetch: fetchFake, calls, recover: () => { fail = []; } };
 }
 
 // Sobe o app com a lista inventada, um calendario numa pasta temporaria e um
 // relogio controlado pelo teste (clock.now). Fecha sozinho no fim do teste.
 // Os timers de manutencao nao rodam sozinhos: ficam em "timers" ({ fn, ms }),
 // para o teste chamar quando quiser.
-async function startApp(t, { tracks = inventedTracks(), start = '2030-03-12', now, deezer = fakeDeezer(), reloadSecret = '', loadTracks } = {}) {
+async function startApp(t, { tracks = inventedTracks(), start = '2030-03-12', now, deezer = fakeDeezer(), reloadSecret = '', trustProxy = 0, loadTracks } = {}) {
   const dir = tempDir(t);
   const clock = { now: now ?? Date.parse('2030-02-20T15:00:00Z') };
   const calendar = new Calendar({ file: path.join(dir, 'calendar.json'), start, log: quietLog });
@@ -105,6 +105,7 @@ async function startApp(t, { tracks = inventedTracks(), start = '2030-03-12', no
     loadTracks: loadTracks || (() => tracks),
     calendar,
     reloadSecret,
+    trustProxy,
     fetch: deezer.fetch,
     now: () => clock.now,
     setInterval: (fn, ms) => timers.push({ fn, ms }),

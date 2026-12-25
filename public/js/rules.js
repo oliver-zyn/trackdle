@@ -170,6 +170,16 @@ export function openingMode({ search, saved, modes }) {
 }
 
 /**
+ * O dia da musica carregada ja acabou. Conta pelo tempo que o servidor informou na carga,
+ * entao serve em qualquer fuso e no dia de 27 h da troca de horario do jogo.
+ * @param {{ nextDayIn: number, loadedAt: number }} daily
+ * @param {number} now
+ */
+export function dayOver({ nextDayIn, loadedAt }, now) {
+  return now - loadedAt >= nextDayIn * 1000;
+}
+
+/**
  * "HH:MM:SS" ate a proxima musica, ou null quando o tempo acabou.
  * @param {number} ms
  */

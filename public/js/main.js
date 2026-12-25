@@ -4,7 +4,7 @@
 import { fetchModes } from './api.js';
 import { byId, inputById } from './dom.js';
 import {
-  commitGuess, loadDaily, renderModes, retryAudio, showLoadError, skip, switchMode,
+  checkDay, commitGuess, loadDaily, renderModes, retryAudio, showLoadError, skip, switchMode,
 } from './game.js';
 import { initModals, showHelp } from './modals.js';
 import { initVolume, setVolume, toggleMute, togglePlay } from './player.js';
@@ -17,8 +17,8 @@ import { markHelpSeen, saveMode, savedMode, seenHelp } from './storage.js';
 // desfaria uma troca de modo feita depois.
 /** @param {string} mode */
 function keepLinkedMode(mode) {
-  // Sem espaco no localStorage, o modo continua no endereco e o jogo abre do mesmo jeito.
-  try { saveMode(mode); } catch { return; }
+  // Sem poder salvar, o modo continua no endereco e recarregar abre nele.
+  if (!saveMode(mode)) return;
   const url = new URL(window.location.href);
   url.searchParams.delete('mode');
   window.history.replaceState(null, '', url);
@@ -60,5 +60,12 @@ const slider = inputById('volume-slider');
 slider.addEventListener('input', () => setVolume(slider.value));
 byId('btn-audio-retry').addEventListener('click', retryAudio);
 byId('btn-skip').addEventListener('click', skip);
+byId('btn-new-day').addEventListener('click', () => loadDaily());
+
+// A pagina pode ficar aberta de um dia para o outro. O intervalo cobre quem esta com ela na
+// tela; um setTimeout ate a virada atrasaria com o computador suspenso.
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDay(true); });
+window.addEventListener('pageshow', e => { if (e.persisted) checkDay(true); });
+setInterval(() => { if (!document.hidden) checkDay(false); }, 30000);
 
 init();

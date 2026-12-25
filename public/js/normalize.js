@@ -9,8 +9,13 @@
  */
 export function normalize(s) {
   return String(s || '').toLowerCase()
-    .replace(/\s*\(.*?\)\s*/g, '')
-    .replace(/\s+-\s+.*$/, '')
+    // O espaco de depois fica: em "Cancao (Ao Vivo) - Remaster", o " - " ainda precisa dele.
+    .replace(/\s*\(.*?\)/g, '')
+    .trim()
+    // So depois de algum texto: um titulo inteiro entre colchetes ("[Intro]") ficaria vazio,
+    // igual a qualquer outro. O (\S) faz o papel do lookbehind, que o Safari antigo nao le.
+    .replace(/(\S)(?:\s*\[.*?\])+/g, '$1')
+    .replace(/\s+[-\u2013\u2014]\s+.*$/, '')
     .replace(/\s*\b(feat|ft)\b\.?.*$/, '')
     .trim();
 }

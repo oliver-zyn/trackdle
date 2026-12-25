@@ -4,19 +4,26 @@
 import { fetchToday, LoadError, LOAD_ERRORS } from './api.js';
 import { byId, imgById, inputById, esc, showConfetti, showToast, showView } from './dom.js';
 import { albumName, hideModal, showModal } from './modals.js';
-import { loadAudio, startAudio, stopAudio, updatePlayer } from './player.js';
+import { clipHeard, loadAudio, startAudio, stopAudio, updatePlayer } from './player.js';
 import {
-  BLUR_STEPS, BRIGHT_STEPS, MAX_GUESSES, alreadyTried, applyResult, judgeGuess, resultLabel,
+  BLUR_STEPS, BRIGHT_STEPS, MAX_GUESSES, alreadyTried, applyResult, dayOver, judgeGuess, resultLabel,
 } from './rules.js';
 import { closeDropdown, resetSearch } from './search.js';
 import { game, today } from './state.js';
-import { dayResult, loadState, loadStats, saveMode, saveState, saveStats } from './storage.js';
+import {
+  dayResult, loadState, loadStats, saveMode, savedRound, saveState, saveStats,
+} from './storage.js';
 
+/** @typedef {import('./types.js').Daily} Daily */
 /** @typedef {import('./types.js').Guess} Guess */
 /** @typedef {import('./types.js').Suggestion} Suggestion */
 
 const SUBTITLE = 'adivinhe a música do dia pelo trecho de áudio';
 let loadSeq = 0;
+// loadSeq da carga feita sem pedido do jogador que ainda espera a resposta (0: nenhuma).
+let quietSeq = 0;
+/** @type {Map<string, Daily>} Ultima musica carregada de cada modo nesta pagina. */
+const loaded = new Map();
 
 /** Tela de erro da carga: texto em portugues e o subtitulo sem o "carregando...". @param {unknown} err */
 export function showLoadError(err) {
@@ -60,37 +67,106 @@ export async function switchMode(mode) {
   // Ja aberto: nada a fazer. Na tela de erro, a pilula tenta de novo, mesmo que o daily seja
   // deste modo (ele carregou antes, outro modo falhou e a volta tambem falhou).
   const failed = !byId('view-error').classList.contains('hidden');
-  if (mode === game.currentMode && game.daily?.mode === mode && !failed) return;
+  if (mode === game.currentMode && game.daily?.mode === mode && !failed) {
+    checkDay(true);
+    return;
+  }
   // Cada modo guarda o proprio progresso: troca sem perguntar e retoma de onde parou.
   hideModal();
   stopAudio();
   game.currentMode = mode;
   saveMode(mode);
   renderModes();
+  const unfinished = overdueRound(mode);
+  if (unfinished) {
+    loadSeq++; // descarta a resposta de outro modo que ainda esteja a caminho
+    openDaily(unfinished);
+    checkDay(false);
+    return;
+  }
   await loadDaily();
 }
 
-export async function loadDaily() {
+/**
+ * Musica de um dia que ja acabou, com a rodada pela metade: o servidor so manda a de hoje,
+ * entao voltar ao modo precisa da que esta na pagina.
+ * @param {string} mode
+ */
+function overdueRound(mode) {
+  const daily = loaded.get(mode);
+  if (!daily || !dayOver(daily, Date.now())) return null;
+  const round = savedRound(mode);
+  return round?.day === daily.day && round.phase === 'playing' && round.guesses.length > 0 ? daily : null;
+}
+
+/** @param {Daily} daily */
+function openDaily(daily) {
+  game.daily = daily;
+  loaded.set(game.currentMode, daily);
+  // So com o dia do servidor da para marcar nas pilulas os modos jogados hoje.
+  renderModes();
+  byId('logo-sub').textContent = SUBTITLE;
+  byId('btn-stats').classList.remove('hidden');
+  initGame();
+  showView('game');
+}
+
+/**
+ * Carrega a musica de hoje do modo atual.
+ * @param {boolean} [quiet]  sem pedido do jogador: o jogo fica na tela ate a resposta, e uma
+ *   falha (o aparelho acordou antes da rede) so mostra o aviso com o botao
+ */
+export async function loadDaily(quiet) {
   // Se o jogador trocar de modo de novo antes da resposta, so a ultima vale.
   const seq = ++loadSeq;
-  // Na troca de modo, o subtitulo e as pilulas ficam; so o jogo da lugar ao carregando.
-  showView('loading');
+  quietSeq = quiet ? seq : 0;
+  const tries = game.guesses.length;
+  if (!quiet) {
+    stopAudio();
+    // Na troca de modo, o subtitulo e as pilulas ficam; so o jogo da lugar ao carregando.
+    showView('loading');
+  }
 
   try {
     byId('loading-msg').textContent = 'buscando faixa...';
     const data = await fetchToday(game.currentMode);
     if (seq !== loadSeq) return;
-    game.daily = { ...data, loadedAt: Date.now() };
-    // So com o dia do servidor da para marcar nas pilulas os modos jogados hoje.
-    renderModes();
-    byId('logo-sub').textContent = SUBTITLE;
-    byId('btn-stats').classList.remove('hidden');
-    initGame();
-    showView('game');
+    // O jogador comecou ou terminou a rodada enquanto a resposta vinha: ela nao some.
+    if (quiet && (roundStarted() || game.guesses.length !== tries)) { showDayNotice(); return; }
+    openDaily({ ...data, loadedAt: Date.now() });
   } catch (err) {
     if (seq !== loadSeq) return;
-    showLoadError(err);
+    if (quiet) showDayNotice(); else showLoadError(err);
+  } finally {
+    if (quietSeq === seq) quietSeq = 0;
   }
+}
+
+function roundStarted() {
+  return game.phase === 'playing' &&
+    (game.guesses.length > 0 || clipHeard() || inputById('ginput').value.trim() !== '');
+}
+
+/**
+ * Com a pagina aberta de um dia para o outro, carrega a musica nova ou avisa que ela saiu.
+ * Rodada comecada nunca some sozinha. A terminada so troca quando o jogador volta para a
+ * aba ou toca no modo: com ele olhando, o resultado fica na tela.
+ * @param {boolean} returning
+ */
+export function checkDay(returning) {
+  if (!game.daily || byId('view-game').classList.contains('hidden') || !dayOver(game.daily, Date.now())) return;
+  // Rede parada: em vez de pedir de novo por cima, mostra o botao.
+  if (quietSeq || roundStarted() || (game.phase !== 'playing' && !returning)) showDayNotice();
+  else loadDaily(true);
+}
+
+function showDayNotice() {
+  const text = roundStarted()
+    ? 'já tem música nova. termine esta rodada antes: se for para a nova, esta não volta.'
+    : 'já tem música nova!';
+  byId('day-notice').classList.remove('hidden');
+  // Trocar por um texto igual faria o leitor de tela repetir o aviso.
+  if (byId('day-notice-text').textContent !== text) byId('day-notice-text').textContent = text;
 }
 
 function initGame() {
@@ -103,6 +179,8 @@ function initGame() {
   // O brilho dourado e da vitoria do modo anterior: o proximo comeca sem ele.
   document.querySelector('.cover-frame')?.classList.remove('won');
   byId('history').innerHTML = '';
+  byId('day-notice').classList.add('hidden');
+  byId('day-notice-text').textContent = '';
   inputById('ginput').value = '';
   hideModal();
   startAudio();
@@ -211,6 +289,7 @@ function finish(phase) {
   updateCover(); updatePlayer(); saveState(); recordResult();
   byId('input-area').classList.add('hidden');
   updateResultButton();
+  checkDay(false);
 }
 
 /** Mostra a tentativa que acabou de entrar. */

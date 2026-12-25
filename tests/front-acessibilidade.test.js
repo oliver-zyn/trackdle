@@ -134,3 +134,20 @@ test('leitor de tela: a busca é uma lista de opções e o volume tem nome', () 
   assert.equal(suggestionsNote(5), '5 sugestões. setas para navegar, enter escolhe a primeira.');
   assert.match(suggestionsNote(1), /^1 sugestão\./);
 });
+
+test('movimento reduzido: sem animação nem transição, menos a barra do trecho', () => {
+  const start = css.indexOf('@media (prefers-reduced-motion: reduce)');
+  assert.ok(start > 0, 'falta o prefers-reduced-motion');
+  const block = css.slice(start).replace(/\s+/g, ' ');
+  assert.match(block, /\*:not\(\.progress-fill\), \*::before, \*::after \{ animation: none !important; transition: none !important; \}/);
+  assert.match(block, /\.confetti-container \{ display: none; \}/);
+});
+
+test('busca: letra de 16 px (menos que isso dá zoom no iPhone) e o tamanho que o servidor aceita', () => {
+  const field = rules.find(([selectors]) => selectors.includes('.ginput'))[1];
+  assert.match(field, /font-size:\s*16px/);
+  const max = html.match(/<input\s[^>]*id="ginput"[^>]*>/)[0].match(/maxlength="(\d+)"/)?.[1];
+  const server = readFileSync(new URL('../src/app.ts', import.meta.url), 'utf8');
+  assert.equal(max, server.match(/SEARCH_MAX_CHARS = (\d+)/)?.[1]);
+  assert.ok(max);
+});
