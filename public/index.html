@@ -98,6 +98,13 @@
       </div>
 
       <div id="view-game" class="hidden">
+        <div class="past-bar hidden" id="past-bar">
+          <p id="past-text" role="status"></p>
+          <button class="btn-quiet" id="btn-back-today">
+            voltar para a de hoje
+          </button>
+        </div>
+
         <div class="cover-wrap">
           <div class="cover-frame">
             <img id="cover-img" src="" alt="capa do álbum" />
@@ -225,6 +232,8 @@
             <span class="att-left" id="att-left">5 tentativas restantes</span>
           </div>
         </div>
+
+        <button class="btn-past" id="btn-past">dias anteriores</button>
       </div>
     </div>
 
@@ -242,7 +251,8 @@
         <p class="modal-artist" id="modal-artist"></p>
         <p class="modal-track" id="modal-track"></p>
         <p class="modal-won" id="modal-won"></p>
-        <div class="streak">
+        <p class="modal-past hidden" id="modal-past"></p>
+        <div class="streak" id="modal-stats">
           <div class="stat-box">
             <div class="stat-num" id="modal-streak">0</div>
             <div class="stat-label">sequência<br />atual</div>
@@ -276,6 +286,31 @@
           jogar a de hoje
         </button>
         <button class="btn-close" id="btn-close-modal">fechar</button>
+      </div>
+    </div>
+
+    <div class="overlay hidden" id="past-modal">
+      <div
+        class="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="past-title past-mode"
+        aria-describedby="past-note"
+        tabindex="-1"
+      >
+        <p class="modal-title" id="past-title">dias anteriores</p>
+        <p class="past-mode" id="past-mode"></p>
+        <p class="past-note" id="past-note">
+          jogue a música de um dos últimos 30 dias.
+          <strong>não conta</strong> para a sequência nem para as
+          estatísticas.
+        </p>
+        <p class="past-status" id="past-status" role="status"></p>
+        <button class="btn-quiet hidden" id="btn-past-retry">
+          tentar de novo
+        </button>
+        <ul class="past-list" id="past-list" role="list"></ul>
+        <button class="btn-close" id="btn-close-past">fechar</button>
       </div>
     </div>
 

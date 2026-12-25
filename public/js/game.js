@@ -6,16 +6,17 @@ import { byId, imgById, inputById, esc, showConfetti, showToast, showView } from
 import { albumName, hideModal, showModal } from './modals.js';
 import { clipHeard, loadAudio, startAudio, stopAudio, updatePlayer } from './player.js';
 import {
-  BLUR_STEPS, BRIGHT_STEPS, MAX_GUESSES, alreadyTried, applyResult, dayOver, judgeGuess, resultLabel,
+  BLUR_STEPS, BRIGHT_STEPS, MAX_GUESSES, alreadyTried, applyResult, dayNames, dayOver, judgeGuess, resultLabel,
 } from './rules.js';
 import { closeDropdown, resetSearch } from './search.js';
-import { game, today } from './state.js';
+import { game, song } from './state.js';
 import {
-  dayResult, loadState, loadStats, saveMode, savedRound, saveState, saveStats,
+  dayResult, loadState, loadStats, pastRound, prunePastRounds, saveMode, savePastRound, savedRound, saveState, saveStats,
 } from './storage.js';
 
 /** @typedef {import('./types.js').Daily} Daily */
 /** @typedef {import('./types.js').Guess} Guess */
+/** @typedef {import('./types.js').PastSong} PastSong */
 /** @typedef {import('./types.js').Suggestion} Suggestion */
 
 const SUBTITLE = 'adivinhe a música do dia pelo trecho de áudio';
@@ -68,12 +69,13 @@ export async function switchMode(mode) {
   // deste modo (ele carregou antes, outro modo falhou e a volta tambem falhou).
   const failed = !byId('view-error').classList.contains('hidden');
   if (mode === game.currentMode && game.daily?.mode === mode && !failed) {
-    checkDay(true);
+    if (game.past) leavePast(); else checkDay(true);
     return;
   }
   // Cada modo guarda o proprio progresso: troca sem perguntar e retoma de onde parou.
   hideModal();
   stopAudio();
+  game.past = null;
   game.currentMode = mode;
   saveMode(mode);
   renderModes();
@@ -97,6 +99,42 @@ function overdueRound(mode) {
   if (!daily || !dayOver(daily, Date.now())) return null;
   const round = savedRound(mode);
   return round?.day === daily.day && round.phase === 'playing' && round.guesses.length > 0 ? daily : null;
+}
+
+/** Volta do dia anterior para a musica de hoje, do ponto em que ela estava. */
+export function leavePast() {
+  if (!game.past) return;
+  hideModal();
+  stopAudio();
+  game.past = null;
+  const daily = /** @type {Daily} */ (game.daily);
+  const back = dayOver(daily, Date.now()) ? overdueRound(game.currentMode) : daily;
+  if (!back) { loadDaily(); return; }
+  openDaily(back);
+  checkDay(false);
+}
+
+/**
+ * O dia escolhido na lista ja esta na tela, ou e o de uma rodada comecada antes da virada,
+ * que ainda vale para a sequencia: volta para ela, em vez de abrir como dia anterior.
+ * @param {string} day
+ * @returns {boolean}
+ */
+export function resumeDay(day) {
+  if (game.past?.day === day) return true;
+  if (overdueRound(game.currentMode)?.day !== day) return false;
+  leavePast();
+  return true;
+}
+
+/** @param {PastSong} past */
+export function openPast(past) {
+  loadSeq++; // a musica de hoje que estiver a caminho nao entra por cima
+  game.past = past;
+  const { short, weekday } = dayNames(past.day);
+  byId('logo-sub').textContent = `música de ${weekday}, ${short}`;
+  initGame();
+  showView('game');
 }
 
 /** @param {Daily} daily */
@@ -134,6 +172,7 @@ export async function loadDaily(quiet) {
     // O jogador comecou ou terminou a rodada enquanto a resposta vinha: ela nao some.
     if (quiet && (roundStarted() || game.guesses.length !== tries)) { showDayNotice(); return; }
     openDaily({ ...data, loadedAt: Date.now() });
+    prunePastRounds();
   } catch (err) {
     if (seq !== loadSeq) return;
     if (quiet) showDayNotice(); else showLoadError(err);
@@ -154,7 +193,7 @@ function roundStarted() {
  * @param {boolean} returning
  */
 export function checkDay(returning) {
-  if (!game.daily || byId('view-game').classList.contains('hidden') || !dayOver(game.daily, Date.now())) return;
+  if (!game.daily || game.past || byId('view-game').classList.contains('hidden') || !dayOver(game.daily, Date.now())) return;
   // Rede parada: em vez de pedir de novo por cima, mostra o botao.
   if (quietSeq || roundStarted() || (game.phase !== 'playing' && !returning)) showDayNotice();
   else loadDaily(true);
@@ -162,7 +201,7 @@ export function checkDay(returning) {
 
 function showDayNotice() {
   const text = roundStarted()
-    ? 'já tem música nova. termine esta rodada antes: se for para a nova, esta não volta.'
+    ? 'já tem música nova. termine esta rodada antes: se for para a nova, esta deixa de contar para a sequência.'
     : 'já tem música nova!';
   byId('day-notice').classList.remove('hidden');
   // Trocar por um texto igual faria o leitor de tela repetir o aviso.
@@ -175,7 +214,7 @@ function initGame() {
   const cover = imgById('cover-img');
   cover.style.visibility = '';
   cover.onerror = () => { cover.style.visibility = 'hidden'; };
-  cover.src = today().cover;
+  cover.src = song().cover;
   // O brilho dourado e da vitoria do modo anterior: o proximo comeca sem ele.
   document.querySelector('.cover-frame')?.classList.remove('won');
   byId('history').innerHTML = '';
@@ -184,8 +223,9 @@ function initGame() {
   inputById('ginput').value = '';
   hideModal();
   startAudio();
+  renderPastBar();
 
-  const saved = loadState();
+  const saved = game.past ? pastRound(game.past.day) : loadState();
   if (saved && saved.guesses.length > 0) {
     game.guesses = saved.guesses;
     game.phase = saved.phase;
@@ -206,6 +246,12 @@ function initGame() {
   updateResultButton();
 
   if (game.phase === 'playing') focusInput(100);
+}
+
+function renderPastBar() {
+  byId('past-bar').classList.toggle('hidden', !game.past);
+  byId('past-text').textContent = game.past
+    ? `dia anterior: ${dayNames(game.past.day).full}, #${game.past.dayNumber}. não conta para a sequência nem para as estatísticas.` : '';
 }
 
 /** @param {number} ms */
@@ -272,7 +318,13 @@ function updateResultButton() {
   byId('btn-see-result').classList.toggle('hidden', game.phase === 'playing');
 }
 
+function saveRound() {
+  if (game.past) savePastRound(); else saveState();
+}
+
 function recordResult() {
+  // Dia anterior nao mexe na sequencia nem nas estatisticas.
+  if (game.past) return;
   const stats = applyResult(loadStats(), {
     day: game.daily?.day, won: game.phase === 'won', guessCount: game.guesses.length,
   });
@@ -286,7 +338,7 @@ function recordResult() {
  */
 function finish(phase) {
   game.phase = phase;
-  updateCover(); updatePlayer(); saveState(); recordResult();
+  updateCover(); updatePlayer(); saveRound(); recordResult();
   byId('input-area').classList.add('hidden');
   updateResultButton();
   checkDay(false);
@@ -301,7 +353,7 @@ function showLastGuess() {
 export function commitGuess(picked) {
   if (game.phase !== 'playing') return;
   if (alreadyTried(picked, game.guesses)) { showToast('você já tentou essa'); return; }
-  const guess = judgeGuess(picked, today());
+  const guess = judgeGuess(picked, song());
   game.guesses.push(guess);
 
   inputById('ginput').value = '';
@@ -320,7 +372,7 @@ export function commitGuess(picked) {
     vibrate([200]);
     setTimeout(showModal, 1400);
   } else {
-    updateCover(); updatePlayer(); saveState();
+    updateCover(); updatePlayer(); saveRound();
     vibrate([30]);
     focusInput(100);
   }
@@ -334,7 +386,7 @@ export function skip() {
     finish('lost');
     setTimeout(showModal, 1400);
   } else {
-    updateCover(); updatePlayer(); saveState();
+    updateCover(); updatePlayer(); saveRound();
   }
 }
 

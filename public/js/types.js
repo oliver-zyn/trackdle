@@ -25,6 +25,15 @@
 /** @typedef {Today & { loadedAt: number }} Daily */
 
 /**
+ * @typedef {object} PastDay  item do GET /api/days
+ * @property {string} day
+ * @property {number} dayNumber
+ * @property {boolean} audio  false: o Deezer nao tem o audio da faixa
+ */
+
+/** @typedef {Omit<Today, 'nextDayIn'> & { audio: boolean }} PastSong  resposta do GET /api/days/song */
+
+/**
  * @typedef {object} Suggestion  item do GET /api/search
  * @property {string} title
  * @property {string} artist
@@ -47,6 +56,9 @@
  * @property {Guess[]} guesses
  * @property {Phase} phase
  */
+
+/** @typedef {{ guesses: Guess[], phase: Phase }} PastRound */
+/** @typedef {Record<string, PastRound>} PastRounds  trackdle_past_<modo>, por dia */
 
 /**
  * @typedef {object} Stats  trackdle_stats_<modo>
