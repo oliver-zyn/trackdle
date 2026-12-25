@@ -50,7 +50,7 @@ function todayKey() {
  * @param {string} [mode]
  * @returns {SavedState | null}
  */
-function savedRound(mode) {
+export function savedRound(mode) {
   try { return JSON.parse(read(stateKey(mode)) ?? 'null'); } catch { return null; }
 }
 

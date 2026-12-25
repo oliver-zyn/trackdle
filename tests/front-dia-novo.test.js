@@ -7,7 +7,7 @@ const DAY_S = 86400;
 const songs = { '2026-12-28': 'Um', '2026-12-29': 'Dois', '2026-12-30': 'Três', '2026-12-31': 'Quatro' };
 const server = { day: '2026-12-28', nextDayIn: 60 };
 const storage = fakeStorage({ trackdle_seen_help: '1' });
-const { $, commitGuess, document, pass, pill, requests, skip, view, visible } = await openGame({
+const { $, commitGuess, document, net, pass, pill, requests, skip, view, visible, window } = await openGame({
   storage,
   now: Date.parse('2026-12-28T23:59:00Z'),
   today: () => ({ title: songs[server.day], artist: 'Cantora', album: '', cover: '', dayNumber: 7, ...server }),
@@ -85,6 +85,90 @@ test('rodada não começada: a página na tela troca sozinha; com o trecho ouvid
   await pass(DAY_S * 1000);
   assert.equal(requests.length, 1);
   assert.equal(visible('day-notice'), true);
+  assert.match($('day-notice-text').textContent, /termine esta rodada antes/);
+});
+
+test('aviso: o botão para o som e abre a música nova', async () => {
+  $('btn-play').click();
+  await settle();
+  assert.equal($('audio').paused, false);
+  $('btn-new-day').click();
+  assert.equal($('audio').paused, true);
+  await settle();
+  assert.deepEqual(requests, ['/api/today?mode=popular']);
+  assert.deepEqual([view(), visible('day-notice')], ['game', false]);
+});
+
+test('texto no campo também é rodada começada', async () => {
+  $('ginput').value = 'qua';
+  await pass(DAY_S * 1000);
+  assert.deepEqual([requests.length, visible('day-notice')], [0, true]);
+  $('ginput').value = '';
+  // Sem texto e sem trecho ouvido desde a carga, troca sozinha.
+  await pass(30000);
+  assert.deepEqual([requests.length, visible('day-notice')], [1, false]);
+});
+
+test('sem rede na volta: o jogo fica na tela com o aviso e tenta de novo', async () => {
+  net.down = true;
+  await pass(DAY_S * 1000);
+  await comeBack();
+  assert.deepEqual([view(), visible('day-notice'), $('day-notice-text').textContent], ['game', true, 'já tem música nova!']);
+  net.down = false;
+  requests.length = 0;
+  await pass(30000);
+  assert.deepEqual([requests.length, view(), visible('day-notice')], [1, 'game', false]);
+});
+
+test('jogada feita enquanto a música nova ainda carrega não some', async () => {
+  let release;
+  net.wait = new Promise(resolve => { release = resolve; });
+  await pass(DAY_S * 1000);
+  assert.equal(requests.length, 1);
+  right(); // acerta de primeira, antes da resposta
+  net.wait = null;
+  release();
+  await settle();
+  assert.deepEqual([$('history').children.length, visible('input-area'), visible('day-notice')], [1, false, true]);
+  $('btn-new-day').click();
+  await settle();
+  storage.items.delete('trackdle_state_popular');
+  $('btn-new-day').click();
+  await settle();
+  assert.equal(visible('input-area'), true);
+});
+
+test('página que volta do histórico do navegador também confere o dia', async () => {
+  document.hidden = true;
+  await pass(DAY_S * 1000);
+  document.hidden = false;
+  window.dispatch('pageshow', { persisted: true });
+  await settle();
+  assert.equal(requests.length, 1);
+});
+
+test('rodada em andamento não some ao passar por outro modo', async () => {
+  skip();
+  skip();
+  await pass(DAY_S * 1000);
+  const { src } = $('audio');
+  pill('rock').click();
+  await settle();
+  assert.deepEqual([requests, $('history').children.length], [['/api/today?mode=rock'], 0]);
+  pill('popular').click();
+  await settle();
+  assert.equal(requests.length, 1);
+  assert.deepEqual([$('history').children.length, $('audio').src, visible('day-notice')], [2, src, true]);
+  $('btn-new-day').click();
+  await settle();
+  assert.deepEqual([requests.length, visible('day-notice')], [2, false]);
+  // Com o jogo de hoje aberto, trocar de modo busca de novo, como sempre.
+  storage.items.delete('trackdle_state_popular');
+  pill('rock').click();
+  await settle();
+  pill('popular').click();
+  await settle();
+  assert.deepEqual([requests.length, $('history').children.length], [4, 0]);
 });
 
 test('aba velha não apaga o resultado mais novo, feito em outra aba', async () => {

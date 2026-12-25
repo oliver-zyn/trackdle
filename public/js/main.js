@@ -60,7 +60,7 @@ const slider = inputById('volume-slider');
 slider.addEventListener('input', () => setVolume(slider.value));
 byId('btn-audio-retry').addEventListener('click', retryAudio);
 byId('btn-skip').addEventListener('click', skip);
-byId('btn-new-day').addEventListener('click', loadDaily);
+byId('btn-new-day').addEventListener('click', () => loadDaily());
 
 // A pagina pode ficar aberta de um dia para o outro. O intervalo cobre quem esta com ela na
 // tela; um setTimeout ate a virada atrasaria com o computador suspenso.

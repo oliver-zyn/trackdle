@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { loadStats } from '../public/js/storage.js';
 import { openGame, settle } from './tela.js';
 
-const { $, commitGuess, pass, pill, skip, view, visible } = await openGame({
+const { $, commitGuess, pass, pill, skip, view, visible, window } = await openGame({
+  search: '?mode=popular',
   now: Date.parse('2026-12-28T12:00:00Z'),
   today: () => ({ title: 'Um', artist: 'Cantora', cover: '', day: '2026-12-28', nextDayIn: 43200, dayNumber: 7 }),
 });
@@ -13,6 +14,8 @@ const { $, commitGuess, pass, pill, skip, view, visible } = await openGame({
 test('sem armazenamento: o jogo abre', () => {
   assert.equal(view(), 'game');
   assert.equal($('volume-slider').value, '80');
+  // O modo do link continua no endereco: recarregar abre nele.
+  assert.equal(window.history.replaced, 0);
 });
 
 test('sem armazenamento: a rodada termina, abre o resultado e conta na estatística', async () => {
