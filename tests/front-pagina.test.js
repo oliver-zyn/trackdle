@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { STEP_SECS } from '../public/js/rules.js';
 import { startApp } from './helpers.js';
 
 const publicDir = fileURLToPath(new URL('../public/', import.meta.url));
@@ -27,6 +28,19 @@ test('todo id usado nos módulos existe no index.html', () => {
       assert.ok(ids.has(id), `${file}: falta #${id}`);
     }
   }
+});
+
+test('ajuda: diz as durações do trecho', () => {
+  const help = html.slice(html.indexOf('id="help-modal"')).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
+  assert.ok(help.includes(`(${STEP_SECS.slice(0, -1).join(', ')} e ${STEP_SECS.at(-1)} segundos)`));
+});
+
+test('player: o toque durante o trecho para, e o ícone é de parar', () => {
+  const button = html.match(/<button[^>]*id="btn-play"[\s\S]*?<\/button>/)[0];
+  assert.match(button, /class="icon-play"/);
+  assert.match(button, /class="icon-stop"/);
+  // Nada de simbolo de pausa: o trecho sempre recomeca do inicio.
+  assert.equal(/\\u23F8|\u23F8/i.test(readFileSync(`${publicDir}js/player.js`, 'utf8')), false);
 });
 
 // Largura e altura ficam no cabecalho do PNG (bloco IHDR).

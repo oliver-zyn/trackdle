@@ -321,9 +321,7 @@ body {
   background: var(--amber);
   border: none;
   cursor: pointer;
-  font-size: 17px;
   color: var(--ink);
-  font-weight: bold;
   flex-shrink: 0;
   transition:
     transform 0.15s,
@@ -337,6 +335,13 @@ body {
 }
 .btn-play:active:not(:disabled) {
   transform: scale(0.95);
+}
+.btn-play .icon-stop,
+.btn-play.playing .icon-play {
+  display: none;
+}
+.btn-play.playing .icon-stop {
+  display: block;
 }
 .btn-play:disabled {
   opacity: 0.4;
@@ -415,16 +420,52 @@ body {
 }
 
 .progress-bar {
-  height: 3px;
+  position: relative;
+  height: 6px;
   background: rgba(255, 255, 255, 0.1);
   border-radius: 99px;
   overflow: hidden;
 }
+.progress-open,
 .progress-fill {
-  height: 100%;
-  background: var(--amber);
-  border-radius: 99px;
+  position: absolute;
+  inset: 0 auto 0 0;
   width: 0%;
+}
+.progress-open {
+  background: rgba(255, 255, 255, 0.22);
+  transition: width 0.4s;
+}
+.progress-fill {
+  background: var(--amber);
+}
+/* Vaos entre os degraus, da cor do fundo do player. */
+.progress-cuts span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -2px;
+  background: var(--surface2);
+}
+.progress-labels {
+  position: relative;
+  height: 14px;
+  margin-top: 6px;
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--muted);
+}
+.progress-labels span {
+  position: absolute;
+  transform: translateX(-100%);
+}
+.progress-labels .current {
+  color: var(--amber);
+  font-weight: 700;
+}
+.progress.ended .progress-labels {
+  display: none;
 }
 .player-error {
   display: flex;

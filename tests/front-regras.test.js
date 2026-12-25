@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  AUDIO_SECS, alreadyTried, applyResult, currentStreak, dayTime, emptyStats, formatRemaining,
+  AUDIO_SECS, STEP_SECS, alreadyTried, applyResult, barPercent, clipSecs, currentStreak, dayTime, emptyStats, formatRemaining,
   judgeGuess, modeUrl, openingMode, prevDay, resultLabel, shareText,
 } from '../public/js/rules.js';
 import { trackKey } from '../public/js/normalize.js';
@@ -121,4 +121,15 @@ test('contagem até a próxima música e rótulo dos modos', () => {
 // O README promete estes tempos; o ultimo e o do trecho completo, no fim da rodada.
 test('duração do trecho a cada tentativa', () => {
   assert.deepEqual(AUDIO_SECS, [1, 2, 5, 10, 16, 30]);
+});
+
+test('barra do player: um degrau por tentativa, na escala de 16 s', () => {
+  assert.deepEqual(STEP_SECS, [1, 2, 5, 10, 16]);
+  assert.deepEqual([0, 1, 2, 3, 4].map(n => clipSecs('playing', n)), STEP_SECS);
+  assert.deepEqual(STEP_SECS.map(barPercent), [6.25, 12.5, 31.25, 62.5, 100]);
+});
+
+test('barra do player: no fim da rodada, o trecho completo enche a barra', () => {
+  for (const phase of ['won', 'lost']) assert.equal(clipSecs(phase, 1), 30);
+  assert.equal(barPercent(30), 100);
 });
