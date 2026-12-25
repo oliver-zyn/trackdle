@@ -58,6 +58,10 @@ function baseEnv(dir, port) {
     CALENDAR_START: addDays(toDay(Date.now()), 20),
     RELOAD_SECRET: 'segredo-do-teste',
     TRUST_PROXY: '1',
+    // Um proxy que nao existe: nada do que o servidor pedir sai desta maquina.
+    NODE_USE_ENV_PROXY: '1',
+    HTTPS_PROXY: 'http://127.0.0.1:9',
+    NO_PROXY: '',
   };
 }
 
@@ -79,10 +83,11 @@ test('src/server.ts: sobe com a lista e o calendário da pasta, e liga o app ao 
   assert.equal(today.day, toDay(Date.now()));
 
   // TRUST_PROXY=1: o limite da busca vale por jogador (X-Forwarded-For), nao pelo proxy.
-  const search = ip => realFetch(`${base}/api/search?q=a`, { headers: { 'X-Forwarded-For': ip } });
-  for (let i = 0; i < 60; i++) assert.equal((await search('203.0.113.1')).status, 200);
+  // So a busca que vai ao Deezer conta, e aqui ele esta fora do ar (502).
+  const search = ip => realFetch(`${base}/api/search?q=musica`, { headers: { 'X-Forwarded-For': ip } });
+  for (let i = 0; i < 60; i++) assert.equal((await search('203.0.113.1')).status, 502);
   assert.equal((await search('203.0.113.1')).status, 429);
-  assert.equal((await search('203.0.113.2')).status, 200);
+  assert.equal((await search('203.0.113.2')).status, 502);
 
   // RELOAD_SECRET e a carga do arquivo: lista nova entra; lista quebrada da 500
   // e a anterior continua no ar.

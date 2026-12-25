@@ -50,7 +50,7 @@ Variáveis de ambiente (todas opcionais):
 | Variável | Para quê |
 |---|---|
 | `PORT` | Porta do servidor (padrão `3000`). |
-| `TRUST_PROXY` | Quantos proxies ficam na frente do app. Use `1` em hospedagens como Render e Railway, para o limite de buscas valer por jogador. |
+| `TRUST_PROXY` | Quantos proxies ficam na frente do app. Use `1` em hospedagens como Render e Railway, para os limites valerem por jogador: por minuto, 60 buscas novas e 20 downloads de áudio. O que já está em cache não conta, e no IPv6 vale a rede `/64`. |
 | `RELOAD_SECRET` | Libera o `POST /api/reload` (header `x-reload-secret`), que relê o `tracks.json` sem reiniciar o servidor. |
 | `TRACKS_FILE` | Caminho do `tracks.json`, lido pelo servidor e gravado pelo seed (padrão `tracks.json` na raiz do projeto). Na imagem Docker, `/data/tracks.json`. |
 | `CALENDAR_FILE` | Caminho do `calendar.json` (padrão: na mesma pasta do `tracks.json`). |
@@ -67,10 +67,12 @@ npm run check   # tipos do servidor e do front (tsc, sem gerar arquivos)
 
 Os testes ficam em `tests/` e levam poucos segundos (testado no Node 24). Não usam a internet nem os arquivos de produção: rodam com uma lista de músicas inventada, um calendário numa pasta temporária e um Deezer falso, e qualquer outro endereço falha na hora. Cobrem:
 
-- a normalização dos títulos ("ao vivo", remaster, "feat.", " - "), num módulo só para o servidor e o navegador (`public/js/normalize.js`);
+- a normalização dos títulos ("ao vivo", remaster, "feat.", entre parênteses, colchetes ou depois de hífen ou travessão), num módulo só para o servidor e o navegador (`public/js/normalize.js`);
 - o relógio do jogo e a virada à meia-noite de Brasília, com o último dia antigo de 27 h;
 - as regras do calendário em 2 anos simulados (o mesmo `npm run conferir`);
-- as rotas da API: preview de hoje e de ontem, `Range` (206 e 416), modo inválido (como `__proto__`), busca sem repetidos, limite de buscas e reload;
+- as rotas da API: preview de hoje e de ontem, um download só por dia e modo, `Range` (206 e 416), modo inválido (como `__proto__`), busca sem repetidos, limites por IP e reload;
+- o seed, com uma página do Deezer que falha;
+- a página aberta de um dia para o outro, o player e o jogo sem `localStorage`, numa tela falsa, sem navegador (`tests/tela.js`);
 - o front: sequência, palpite, texto de compartilhar e modo do link, contraste e área de toque lidos do CSS, a imagem da prévia do link, o HTML sem atributos `on*` e os módulos servidos pelo app.
 
 O código do servidor fica em `src/`, em TypeScript, e o Node roda os `.ts` direto: o TypeScript só remove as anotações de tipo, então o `tsconfig.json` aceita apenas a sintaxe que some sem tradução (nada de `enum` ou `namespace`). O `typescript` e os `@types` são só de desenvolvimento, para o `npm run check`. Os módulos:
@@ -78,7 +80,7 @@ O código do servidor fica em `src/`, em TypeScript, e o Node roda os `.ts` dire
 - `src/server.ts`: ponto de entrada (`npm start`). Lê o ambiente (`src/config.ts`), carrega o `tracks.json` (`src/tracks.ts`), cria o calendário e chama o `listen`;
 - `src/app.ts`: cria o app Express sem abrir porta nem ler arquivos, com as rotas, os caches e a manutenção de hora em hora. Por isso os testes conseguem usá-lo direto;
 - `src/calendar.ts`: relógio do jogo e calendário da música do dia;
-- `src/deezer.ts`, `src/search.ts`, `src/audio.ts` e `src/modes.ts`: cliente do Deezer, busca sem repetidos, áudio com `Range` e validação do modo;
+- `src/deezer.ts`, `src/search.ts`, `src/audio.ts`, `src/limits.ts` e `src/modes.ts`: cliente do Deezer, busca sem repetidos, áudio com `Range`, limites por IP e validação do modo;
 - `src/seed.ts` e `src/categories.ts`: o seed e os modos do jogo.
 
 ## Deploy
