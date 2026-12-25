@@ -2,7 +2,11 @@
 
 Jogo diário para quem gosta de música: ouça um trecho e descubra a música do dia em até 5 tentativas.
 
-![Demo](docs/demo.png)
+**Jogue em [trackdle.com.br](https://trackdle.com.br)**
+
+![Uma partida na terceira tentativa: capa borrada, player com os degraus do trecho e dois palpites](docs/demo.png)
+
+A música, a capa e os palpites da imagem são inventados.
 
 ## Como jogar
 
@@ -10,7 +14,7 @@ Jogo diário para quem gosta de música: ouça um trecho e descubra a música do
 - Aperte play para ouvir o trecho e digite o nome da música ou do artista. As sugestões vêm da busca do Deezer.
 - A cada erro ou pulo, o trecho fica mais longo (1, 2, 5, 10 e 16 segundos) e a capa do álbum fica menos borrada.
 - Cores das tentativas: verde é acerto, amarelo é artista certo com a música errada, vermelho é erro e cinza é pulo.
-- No fim, compartilhe o resultado em emojis e acompanhe as estatísticas (vitórias, sequência e distribuição de tentativas).
+- No fim, compartilhe o resultado em emojis e acompanhe as estatísticas (vitórias, sequência e distribuição de tentativas). O link compartilhado abre o mesmo modo (`/?mode=rock`, por exemplo), e o botão "ouvir no deezer" leva à música inteira.
 - A música muda à meia-noite no horário de Brasília. Antes de 12/01/2027 (a data de virada do calendário), mudava à meia-noite UTC, 21h em Brasília.
 - O mesmo artista não volta antes de 7 dias (vale também para o convidado do título, como em "feat."), e uma música só repete depois de passar por todas as outras do modo.
 
@@ -67,7 +71,7 @@ Os testes ficam em `tests/` e levam poucos segundos (testado no Node 24). Não u
 - o relógio do jogo e a virada à meia-noite de Brasília, com o último dia antigo de 27 h;
 - as regras do calendário em 2 anos simulados (o mesmo `npm run conferir`);
 - as rotas da API: preview de hoje e de ontem, `Range` (206 e 416), modo inválido (como `__proto__`), busca sem repetidos, limite de buscas e reload;
-- o front: sequência, palpite e texto de compartilhar, o HTML sem atributos `on*` e os módulos servidos pelo app.
+- o front: sequência, palpite, texto de compartilhar e modo do link, contraste e área de toque lidos do CSS, a imagem da prévia do link, o HTML sem atributos `on*` e os módulos servidos pelo app.
 
 O código do servidor fica em `src/`, em TypeScript, e o Node roda os `.ts` direto: o TypeScript só remove as anotações de tipo, então o `tsconfig.json` aceita apenas a sintaxe que some sem tradução (nada de `enum` ou `namespace`). O `typescript` e os `@types` são só de desenvolvimento, para o `npm run check`. Os módulos:
 
@@ -110,4 +114,4 @@ Use um disco persistente para o `tracks.json` e o `calendar.json` (`TRACKS_FILE`
 
 ## Status
 
-Jogável localmente. A demo online ainda não foi publicada.
+No ar em https://trackdle.com.br.

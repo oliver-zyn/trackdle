@@ -54,6 +54,13 @@ test('"ouvir no deezer": fica no resultado, escondido e sem endereço até a rod
   assert.deepEqual(using, ['modals.js']);
 });
 
+test('README: o link do jogo vem antes da imagem', () => {
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const link = readme.indexOf('https://trackdle.com.br');
+  assert.ok(link > 0 && link < readme.indexOf('docs/demo.png'));
+  assert.equal(readme.includes('não foi publicada'), false);
+});
+
 // Largura e altura ficam no cabecalho do PNG (bloco IHDR).
 async function pngSize(res) {
   assert.equal(res.status, 200, res.url);
