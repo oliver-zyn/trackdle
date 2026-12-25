@@ -17,7 +17,8 @@ import { markHelpSeen, saveMode, savedMode, seenHelp } from './storage.js';
 // desfaria uma troca de modo feita depois.
 /** @param {string} mode */
 function keepLinkedMode(mode) {
-  saveMode(mode);
+  // Sem espaco no localStorage, o modo continua no endereco e o jogo abre do mesmo jeito.
+  try { saveMode(mode); } catch { return; }
   const url = new URL(window.location.href);
   url.searchParams.delete('mode');
   window.history.replaceState(null, '', url);
