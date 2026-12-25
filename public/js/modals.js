@@ -3,7 +3,7 @@
 
 import { byId, imgById, showToast } from './dom.js';
 import {
-  MAX_GUESSES, currentStreak, formatRemaining, resultLabel, shareText,
+  MAX_GUESSES, currentStreak, formatRemaining, modeUrl, resultLabel, shareText,
 } from './rules.js';
 import { game, today } from './state.js';
 import { dayResult, loadState, loadStats } from './storage.js';
@@ -116,7 +116,7 @@ function share() {
     modeName,
     guesses: game.guesses,
     phase: game.phase,
-    url: window.location.origin,
+    url: modeUrl(window.location.origin, game.currentMode),
   });
   hideShareText();
   if (navigator.share) {

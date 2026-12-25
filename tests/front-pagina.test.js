@@ -29,6 +29,40 @@ test('todo id usado nos módulos existe no index.html', () => {
   }
 });
 
+// Largura e altura ficam no cabecalho do PNG (bloco IHDR).
+async function pngSize(res) {
+  assert.equal(res.status, 200, res.url);
+  assert.equal(res.headers.get('content-type'), 'image/png', res.url);
+  const buf = Buffer.from(await res.arrayBuffer());
+  assert.equal(buf.toString('latin1', 1, 4), 'PNG');
+  return [buf.readUInt32BE(16), buf.readUInt32BE(20)];
+}
+
+test('prévia do link: imagem de 1200 x 630 com endereço completo', async t => {
+  const { get } = await startApp(t);
+  const meta = Object.fromEntries([...html.matchAll(/<meta\s+property="(og:[^"]+)"\s+content="([^"]*)"/g)].map(m => [m[1], m[2]]));
+  assert.equal(meta['og:url'], 'https://trackdle.com.br/');
+  const image = new URL(meta['og:image']);
+  assert.equal(image.origin, 'https://trackdle.com.br');
+  assert.deepEqual(await pngSize(await get(image.pathname)), [1200, 630]);
+  assert.deepEqual([meta['og:image:width'], meta['og:image:height']], ['1200', '630']);
+  assert.ok(meta['og:image:alt']);
+});
+
+test('ícone da tela do celular: iPhone e manifesto do Android', async t => {
+  const { get } = await startApp(t);
+  const apple = html.match(/<link rel="apple-touch-icon" href="([^"]+)"/)?.[1];
+  assert.deepEqual(await pngSize(await get(`/${apple}`)), [180, 180]);
+  const res = await get(`/${html.match(/<link rel="manifest" href="([^"]+)"/)?.[1]}`);
+  assert.equal(res.status, 200);
+  const { icons } = await res.json();
+  assert.deepEqual(icons.map(i => i.sizes), ['192x192', '512x512']);
+  for (const icon of icons) {
+    const side = Number(icon.sizes.split('x')[0]);
+    assert.deepEqual(await pngSize(await get(`/${icon.src}`)), [side, side]);
+  }
+});
+
 // O navegador so abre a pagina se cada import existir e vier como JavaScript.
 test('o app serve o main.js e tudo o que ele importa', async t => {
   const { get } = await startApp(t);

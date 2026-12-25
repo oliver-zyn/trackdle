@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AUDIO_SECS, alreadyTried, applyResult, currentStreak, dayTime, emptyStats, formatRemaining,
-  judgeGuess, prevDay, resultLabel, shareText,
+  judgeGuess, modeUrl, openingMode, prevDay, resultLabel, shareText,
 } from '../public/js/rules.js';
 import { trackKey } from '../public/js/normalize.js';
 
@@ -91,6 +91,24 @@ test('texto de compartilhar: igual ao de antes, sem nomes de músicas', () => {
     'TRACKDLE #177 (Pop)\n⬜🟥🟨🟩\n4/5\nhttps://trackdle.com.br');
   assert.equal(shareText({ dayNumber: 1, modeName: 'Rock', guesses: [guesses[0]], phase: 'lost', url: 'u' }),
     'TRACKDLE #1 (Rock)\n⬜\nX/5\nu');
+});
+
+test('link do modo: o endereço compartilhado abre o mesmo modo', () => {
+  const modes = ['popular', 'br', 'rock'].map(id => ({ id, name: id, description: '', count: 1 }));
+  const { search } = new URL(modeUrl('https://trackdle.com.br', 'br'));
+  assert.equal(search, '?mode=br');
+  assert.deepEqual(openingMode({ search, saved: 'rock', modes }), { mode: 'br', fromLink: true });
+});
+
+test('abertura: sem link, ou com um modo que não existe, vale o último jogado', () => {
+  const modes = ['alfa', 'popular', 'rock'].map(id => ({ id, name: id, description: '', count: 1 }));
+  const open = (search, saved, list = modes) => openingMode({ search, saved, modes: list });
+  for (const search of ['', '?mode=', '?mode=nada', '?mode=__proto__', '?mode=ROCK', '?mode[]=rock', '?utm=rock']) {
+    assert.deepEqual(open(search, 'rock'), { mode: 'rock', fromLink: false }, search);
+    assert.equal(open(search, null).mode, 'popular', search);
+    assert.equal(open(search, 'saiu').mode, 'alfa', search);
+  }
+  assert.equal(open('', null, []).mode, 'popular');
 });
 
 test('contagem até a próxima música e rótulo dos modos', () => {

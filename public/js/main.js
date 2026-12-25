@@ -8,18 +8,31 @@ import {
 } from './game.js';
 import { initModals, showHelp } from './modals.js';
 import { initVolume, setVolume, toggleMute, togglePlay } from './player.js';
+import { openingMode } from './rules.js';
 import { initSearch } from './search.js';
 import { game } from './state.js';
-import { markHelpSeen, savedMode, seenHelp } from './storage.js';
+import { markHelpSeen, saveMode, savedMode, seenHelp } from './storage.js';
+
+// O modo do link vira o ultimo jogado e sai do endereco: se ficasse, recarregar a pagina
+// desfaria uma troca de modo feita depois.
+/** @param {string} mode */
+function keepLinkedMode(mode) {
+  saveMode(mode);
+  const url = new URL(window.location.href);
+  url.searchParams.delete('mode');
+  window.history.replaceState(null, '', url);
+}
 
 async function init() {
   initVolume();
 
   try {
     game.modes = await fetchModes();
-    if (!game.modes.find(m => m.id === game.currentMode)) {
-      game.currentMode = game.modes[0]?.id || 'popular';
-    }
+    const { mode, fromLink } = openingMode({
+      search: window.location.search, saved: savedMode(), modes: game.modes,
+    });
+    game.currentMode = mode;
+    if (fromLink) keepLinkedMode(mode);
     renderModes();
   } catch (err) {
     showLoadError(err);
@@ -35,7 +48,6 @@ async function init() {
   }
 }
 
-game.currentMode = savedMode() || 'popular';
 initModals(switchMode);
 initSearch(commitGuess);
 byId('btn-retry').addEventListener('click', () => {

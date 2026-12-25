@@ -4,6 +4,7 @@
 import { normalize, trackKey } from './normalize.js';
 
 /** @typedef {import('./types.js').Guess} Guess */
+/** @typedef {import('./types.js').Mode} Mode */
 /** @typedef {import('./types.js').Phase} Phase */
 /** @typedef {import('./types.js').Stats} Stats */
 /** @typedef {import('./types.js').Suggestion} Suggestion */
@@ -116,6 +117,29 @@ export function shareText({ dayNumber, modeName, guesses, phase, url }) {
   const emojis = guesses.map(g => g.correct ? '\u{1F7E9}' : g.skipped ? '\u2B1C' : (g.correctArtist ? '\u{1F7E8}' : '\u{1F7E5}')).join('');
   const score = phase === 'won' ? `${guesses.length}/${MAX_GUESSES}` : `X/${MAX_GUESSES}`;
   return `TRACKDLE #${dayNumber} (${modeName})\n${emojis}\n${score}\n${url}`;
+}
+
+/**
+ * Endereco que abre o jogo direto num modo.
+ * @param {string} origin
+ * @param {string} mode
+ */
+export function modeUrl(origin, mode) {
+  return `${origin}/?mode=${encodeURIComponent(mode)}`;
+}
+
+/**
+ * Modo da abertura: o do link (?mode=), se existir; senao, o ultimo jogado; senao, o primeiro.
+ * @param {{ search: string, saved: string | null, modes: Mode[] }} from
+ * @returns {{ mode: string, fromLink: boolean }}
+ */
+export function openingMode({ search, saved, modes }) {
+  /** @param {string} id */
+  const exists = id => modes.some(m => m.id === id);
+  const linked = new URLSearchParams(search).get('mode');
+  if (linked && exists(linked)) return { mode: linked, fromLink: true };
+  const last = saved || 'popular';
+  return { mode: exists(last) ? last : modes[0]?.id || 'popular', fromLink: false };
 }
 
 /**
