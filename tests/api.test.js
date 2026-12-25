@@ -65,6 +65,7 @@ test('/api/today: música do calendário, dia e nextDayIn do relógio do jogo', 
     day: '2030-02-20',
     nextDayIn: 30 * 60,
     dayNumber: entry.number,
+    deezerUrl: `https://www.deezer.com/track/${entry.deezerId}`,
   });
 
   // Depois da virada: 01h UTC ainda e o dia anterior em Brasilia. O sync e o
@@ -77,6 +78,13 @@ test('/api/today: música do calendário, dia e nextDayIn do relógio do jogo', 
   assert.equal(body.nextDayIn, 2 * 3600);
   assert.equal(body.title, entry.title);
   assert.equal(body.dayNumber, entry.number);
+});
+
+test('/api/today: faixa sem id do Deezer vem sem link', async t => {
+  const tracks = inventedTracks();
+  for (const track of tracks.alfa.tracks) track.deezerId = null;
+  const { get } = await startApp(t, { tracks });
+  assert.equal((await (await get('/api/today?mode=alfa')).json()).deezerUrl, null);
 });
 
 test('modo inválido é recusado com 404, sem mexer no protótipo', async t => {

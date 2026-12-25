@@ -854,6 +854,24 @@ body {
 .btn-share:hover {
   opacity: 0.85;
 }
+.btn-deezer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: var(--tap);
+  margin-bottom: 10px;
+  padding: 10px;
+  border: 1px solid var(--amber);
+  border-radius: 9px;
+  color: var(--text);
+  font-size: 13px;
+  text-decoration: none;
+  transition: background 0.2s;
+}
+.btn-deezer:hover {
+  background: rgba(232, 160, 32, 0.16);
+}
 .note {
   font-size: 11px;
   line-height: 1.5;

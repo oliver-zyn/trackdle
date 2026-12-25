@@ -19,6 +19,7 @@
  * @property {string} day  dia do jogo, "YYYY-MM-DD"
  * @property {number} nextDayIn  segundos ate a proxima musica
  * @property {number} dayNumber
+ * @property {string | null} [deezerUrl]  pagina da faixa; so aparece no resultado
  */
 
 /** @typedef {Today & { loadedAt: number }} Daily */

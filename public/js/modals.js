@@ -64,11 +64,20 @@ export function showModal() {
   const stats = loadStats();
   byId('modal-streak').textContent = String(currentStreak(stats, daily.day));
   byId('modal-best').textContent = String(stats.maxStreak || 0);
+  renderDeezerLink(daily.deezerUrl);
   renderNext();
   hideShareText();
   startCountdown();
   modal.dataset.shownFor = shownFor;
   openDialog('modal');
+}
+
+// O endereco so entra na pagina aqui, com a rodada terminada: antes, ele entregaria a resposta.
+/** @param {string | null | undefined} url */
+function renderDeezerLink(url) {
+  const link = byId('btn-deezer');
+  if (url) link.setAttribute('href', url); else link.removeAttribute('href');
+  link.classList.toggle('hidden', !url);
 }
 
 // Botoes dos outros modos: os que faltam levam direto para o modo; os jogados ficam apagados.

@@ -43,6 +43,17 @@ test('player: o toque durante o trecho para, e o ícone é de parar', () => {
   assert.equal(/\\u23F8|\u23F8/i.test(readFileSync(`${publicDir}js/player.js`, 'utf8')), false);
 });
 
+test('"ouvir no deezer": fica no resultado, escondido e sem endereço até a rodada acabar', () => {
+  const result = html.slice(html.indexOf('id="modal"'), html.indexOf('id="stats-modal"'));
+  const link = result.match(/<a\s[^>]*id="btn-deezer"[^>]*>/)[0];
+  assert.match(link, /class="btn-deezer hidden"/);
+  assert.match(link, /rel="noopener noreferrer"/);
+  assert.equal(link.includes('href'), false);
+  // O endereco so e posto pela janela de resultado, que nao abre com a rodada em andamento.
+  const using = modules.filter(f => readFileSync(`${publicDir}js/${f}`, 'utf8').includes('.deezerUrl'));
+  assert.deepEqual(using, ['modals.js']);
+});
+
 // Largura e altura ficam no cabecalho do PNG (bloco IHDR).
 async function pngSize(res) {
   assert.equal(res.status, 200, res.url);
