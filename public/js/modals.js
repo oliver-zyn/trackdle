@@ -4,9 +4,9 @@
 import { DIALOGS, closeDialog, isOpen, openDialog, topDialog } from './dialogs.js';
 import { byId, imgById, showToast } from './dom.js';
 import {
-  MAX_GUESSES, currentStreak, formatRemaining, modeUrl, resultLabel, shareText,
+  MAX_GUESSES, currentStreak, dayNames, formatRemaining, modeUrl, resultLabel, shareText,
 } from './rules.js';
-import { game, today } from './state.js';
+import { game, song } from './state.js';
 import { dayResult, loadState, loadStats } from './storage.js';
 
 /** @typedef {import('./dialogs.js').DialogId} DialogId */
@@ -17,7 +17,7 @@ let countdownInterval = 0;
 
 /** Nome do album ('' quando a faixa vem sem). */
 export function albumName() {
-  const album = game.daily?.album;
+  const { album } = song();
   return typeof album === 'string' ? album.trim() : '';
 }
 
@@ -25,8 +25,14 @@ export function albumName() {
 function startCountdown() {
   if (countdownInterval) clearInterval(countdownInterval);
   const el = byId('modal-countdown');
+  // Num dia anterior nao ha o que esperar: o botao volta para a musica de hoje.
+  if (game.past) {
+    el.textContent = '';
+    byId('btn-modal-new-day').classList.remove('hidden');
+    return;
+  }
+  const daily = /** @type {import('./types.js').Daily} */ (game.daily);
   const update = () => {
-    const daily = today();
     const left = formatRemaining(daily.nextDayIn * 1000 - (Date.now() - daily.loadedAt));
     el.textContent = left ? `próxima música em ${left}` : 'já tem música nova!';
     byId('btn-modal-new-day').classList.toggle('hidden', Boolean(left));
@@ -41,7 +47,7 @@ export function showModal() {
   if (game.phase === 'playing' || byId('view-game').classList.contains('hidden')) return;
   // O setTimeout do fim do modo anterior pode chegar com este resultado ja aberto:
   // redesenhar apagaria o texto de copiar que o jogador acabou de abrir.
-  const daily = today();
+  const daily = song();
   const modal = byId('modal');
   const shownFor = `${game.currentMode}|${daily.day}`;
   if (isOpen('modal') && modal.dataset.shownFor === shownFor) return;
@@ -60,6 +66,11 @@ export function showModal() {
   albumEl.textContent = album ? `álbum: ${album}` : '';
   albumEl.classList.toggle('hidden', !album);
   byId('modal-won').textContent = won ? `em ${game.guesses.length} tentativa${game.guesses.length !== 1 ? 's' : ''}` : '';
+  const isPast = Boolean(game.past);
+  byId('modal-past').textContent = isPast ? `dia anterior, ${dayNames(daily.day).full}: não conta para a sequência nem para as estatísticas.` : '';
+  byId('modal-past').classList.toggle('hidden', !isPast);
+  byId('modal-stats').classList.toggle('hidden', isPast);
+  byId('modal-next').classList.toggle('hidden', isPast);
   const stats = loadStats();
   byId('modal-streak').textContent = String(currentStreak(stats, daily.day));
   byId('modal-best').textContent = String(stats.maxStreak || 0);
@@ -124,7 +135,8 @@ export function hideModal() {
 function share() {
   const modeName = game.modes.find(m => m.id === game.currentMode)?.name || game.currentMode;
   const text = shareText({
-    dayNumber: today().dayNumber,
+    dayNumber: song().dayNumber,
+    pastDay: game.past?.day,
     modeName,
     guesses: game.guesses,
     phase: game.phase,
@@ -218,7 +230,7 @@ export function initModals(switchMode) {
   byId('btn-see-result').addEventListener('click', showModal);
   byId('btn-share').addEventListener('click', share);
   byId('btn-close-modal').addEventListener('click', hideModal);
-  // O modo atual com o dia acabado carrega a musica nova.
+  // O modo atual com o dia acabado carrega a musica nova; num dia anterior, volta para hoje.
   byId('btn-modal-new-day').addEventListener('click', () => goToMode(game.currentMode));
   byId('btn-close-stats').addEventListener('click', () => close('stats-modal'));
   byId('btn-close-help').addEventListener('click', () => close('help-modal'));

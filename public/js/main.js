@@ -4,9 +4,10 @@
 import { fetchModes } from './api.js';
 import { byId, inputById } from './dom.js';
 import {
-  checkDay, commitGuess, loadDaily, renderModes, retryAudio, showLoadError, skip, switchMode,
+  checkDay, commitGuess, leavePast, loadDaily, renderModes, retryAudio, showLoadError, skip, switchMode,
 } from './game.js';
 import { initModals, showHelp } from './modals.js';
+import { initPast } from './past.js';
 import { initVolume, setVolume, toggleMute, togglePlay } from './player.js';
 import { openingMode } from './rules.js';
 import { initSearch } from './search.js';
@@ -51,6 +52,7 @@ async function init() {
 
 initModals(switchMode);
 initSearch(commitGuess);
+initPast();
 byId('btn-retry').addEventListener('click', () => {
   if (game.modes.length) loadDaily(); else init();
 });
@@ -61,6 +63,7 @@ slider.addEventListener('input', () => setVolume(slider.value));
 byId('btn-audio-retry').addEventListener('click', retryAudio);
 byId('btn-skip').addEventListener('click', skip);
 byId('btn-new-day').addEventListener('click', () => loadDaily());
+byId('btn-back-today').addEventListener('click', leavePast);
 
 // A pagina pode ficar aberta de um dia para o outro. O intervalo cobre quem esta com ela na
 // tela; um setTimeout ate a virada atrasaria com o computador suspenso.

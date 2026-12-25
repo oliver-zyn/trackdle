@@ -58,6 +58,12 @@ interface Item extends Slot {
 const VERSION = 1;
 // Data de virada padrao (o CALENDAR_START do ambiente troca).
 export const DEFAULT_START = '2027-01-12';
+// Primeiro dia que pode ser jogado de novo (o ARCHIVE_START do ambiente troca). O
+// calendario de producao foi criado em 20/12/2026: os dias anteriores que ele tem foram
+// gravados depois de passar, com a lista daquele momento, e podem nao ser o que se jogou.
+export const DEFAULT_ARCHIVE_START = '2026-12-20';
+// Quantos dias antes de hoje podem ser jogados.
+export const PAST_DAYS = 30;
 const DAY_MS = 86400000;
 const BRT_OFFSET_MS = 3 * 3600000;
 const LEGACY_EPOCH = '2024-01-01';
@@ -367,17 +373,21 @@ export function parseCalendar(raw: string): CalendarData {
 export class Calendar {
   file: string;
   configuredStart: string;
+  archiveStart: string;
   log: Logger;
   data: CalendarData | null;
   byDay: Map<string, Map<string, CalendarEntry>>;
   dirty: boolean;
 
   // file: caminho do calendar.json; start: data de virada (AAAA-MM-DD) usada
-  // so na criacao do arquivo; depois vale a gravada nele.
-  constructor({ file, start, log = console }: { file: string; start: string; log?: Logger }) {
+  // so na criacao do arquivo; depois vale a gravada nele. archiveStart: primeiro dia
+  // que pode ser jogado de novo.
+  constructor({ file, start, archiveStart = DEFAULT_ARCHIVE_START, log = console }: { file: string; start: string; archiveStart?: string; log?: Logger }) {
     if (!isDay(start)) throw new Error(`data de virada inválida: "${start}" (use AAAA-MM-DD)`);
+    if (!isDay(archiveStart)) throw new Error(`primeiro dia anterior inválido: "${archiveStart}" (use AAAA-MM-DD)`);
     this.file = file;
     this.configuredStart = start;
+    this.archiveStart = archiveStart;
     this.log = log;
     this.data = null;
     this.byDay = new Map();
@@ -416,6 +426,21 @@ export class Calendar {
     if (found) return found;
     if (day < this.start && Array.isArray(tracks) && tracks.length) return legacyEntry(day, tracks);
     return null;
+  }
+
+  // Dias que podem ser jogados de novo, do mais novo ao mais antigo: os ultimos 30, sem
+  // contar hoje. So vale o que esta gravado: refazer a regra antiga com a lista de agora
+  // daria outra musica.
+  pastEntries(mode: string, now: number): CalendarEntry[] {
+    const today = this.gameDay(now);
+    const oldest = addDays(today, -PAST_DAYS);
+    const first = oldest > this.archiveStart ? oldest : this.archiveStart;
+    return (this.loaded().modes.get(mode) ?? []).filter(e => e.day >= first && e.day < today).reverse();
+  }
+
+  // Musica de um desses dias; null para qualquer outra coisa (hoje, futuro, data invalida).
+  pastEntry(mode: string, day: unknown, now: number): CalendarEntry | null {
+    return this.pastEntries(mode, now).find(e => e.day === day) ?? null;
   }
 
   // Le (ou cria) o arquivo, completa os dias que faltam e grava. Roda na
@@ -475,7 +500,11 @@ export class Calendar {
     this.byDay = new Map();
     this.dirty = true;
     this.log.log(`calendário: criando ${this.file} (virada em ${start}).`);
-    if (gameDay(now, start) >= start) {
+    const today = gameDay(now, start);
+    if (this.archiveStart < today) {
+      this.log.log(`calendário: dias até ${today} gravados com a lista atual; se o site já estava no ar, use ARCHIVE_START=${addDays(today, 1)} (veja o README).`);
+    }
+    if (today >= start) {
       this.log.warn(`calendário: a virada (${start}) já passou; os dias desde ela foram sorteados de novo com a lista atual.`);
     }
   }

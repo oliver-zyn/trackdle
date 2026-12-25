@@ -66,8 +66,9 @@ function fakeAudio(id, size = 1000) {
 const json = data => new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });
 
 // Deezer falso. /track/<id> da um link novo; o link devolve o audio da faixa.
-// "search" responde o /search/track; "fail" faz falhar o que casar com o texto.
-function fakeDeezer({ search = () => ({ data: [] }), fail = [] } = {}) {
+// "search" responde o /search/track; "fail" faz falhar o que casar com o texto; "silent" sao
+// os ids sem audio, e "gone" os que o Deezer diz que nao existem.
+function fakeDeezer({ search = () => ({ data: [] }), fail = [], silent = new Set(), gone = new Set(), audioSize } = {}) {
   const calls = [];
   async function fetchFake(url) {
     const href = String(url);
@@ -78,13 +79,17 @@ function fakeDeezer({ search = () => ({ data: [] }), fail = [] } = {}) {
       const track = u.pathname.match(/^\/track\/(\d+)$/);
       if (track) {
         const id = Number(track[1]);
+        if (gone.has(id)) return json({ error: { type: 'DataException', message: 'no data', code: 800 } });
+        if (silent.has(id)) return json({ id, preview: '', album: {} });
         return json({ id, preview: `https://cdn.teste.invalid/novo-${id}.mp3`, album: { cover_xl: `https://img.teste.invalid/xl-${id}.jpg` } });
       }
       if (u.pathname === '/search/track') return json(search(u.searchParams.get('q'), u));
       return json({ error: { message: 'rota falsa desconhecida' } });
     }
     const audio = href.match(/^https:\/\/cdn\.teste\.invalid\/(?:novo|velho)-(\d+)\.mp3$/);
-    if (audio) return new Response(fakeAudio(Number(audio[1])), { headers: { 'content-type': 'audio/mpeg' } });
+    // O link do seed venceu: o de uma faixa sem audio nao toca mais.
+    if (audio && (silent.has(Number(audio[1])) || gone.has(Number(audio[1])))) return new Response('', { status: 403 });
+    if (audio) return new Response(fakeAudio(Number(audio[1]), audioSize), { headers: { 'content-type': 'audio/mpeg' } });
     throw new Error(`endereco inesperado no Deezer falso: ${href}`);
   }
   return { fetch: fetchFake, calls, recover: () => { fail = []; } };
@@ -94,10 +99,10 @@ function fakeDeezer({ search = () => ({ data: [] }), fail = [] } = {}) {
 // relogio controlado pelo teste (clock.now). Fecha sozinho no fim do teste.
 // Os timers de manutencao nao rodam sozinhos: ficam em "timers" ({ fn, ms }),
 // para o teste chamar quando quiser.
-async function startApp(t, { tracks = inventedTracks(), start = '2030-03-12', now, deezer = fakeDeezer(), reloadSecret = '', trustProxy = 0, loadTracks } = {}) {
+async function startApp(t, { tracks = inventedTracks(), start = '2030-03-12', archiveStart, now, deezer = fakeDeezer(), reloadSecret = '', trustProxy = 0, loadTracks } = {}) {
   const dir = tempDir(t);
   const clock = { now: now ?? Date.parse('2030-02-20T15:00:00Z') };
-  const calendar = new Calendar({ file: path.join(dir, 'calendar.json'), start, log: quietLog });
+  const calendar = new Calendar({ file: path.join(dir, 'calendar.json'), start, archiveStart, log: quietLog });
   if (!calendar.sync(tracks, clock.now)) throw new Error('calendario de teste nao gravou');
   const timers = [];
   const api = createApp({

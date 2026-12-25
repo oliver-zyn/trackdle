@@ -3,7 +3,7 @@
 
 import { byId, inputById, showToast } from './dom.js';
 import { MAX_GUESSES, STEP_SECS, barPercent, clipSecs } from './rules.js';
-import { game, today } from './state.js';
+import { game, song } from './state.js';
 import { savedVolume, saveVolume } from './storage.js';
 
 const audioEl = /** @type {HTMLAudioElement} */ (document.getElementById('audio'));
@@ -18,14 +18,14 @@ export const clipHeard = () => heard;
 
 /** @param {boolean} [retry] */
 export function loadAudio(retry) {
-  const daily = today();
+  const { mode, day } = song();
   audioFailed = false;
   byId('player-error').classList.add('hidden');
   // O dia vai no endereco: o navegador nao reaproveita o audio de ontem, e depois da
   // virada o servidor ainda manda o audio da musica deste dia (aceita hoje ou ontem).
-  const params = new URLSearchParams({ mode: daily.mode, day: daily.day });
+  const params = new URLSearchParams({ mode, day });
   if (retry) params.set('retry', String(Date.now()));
-  audioEl.src = `/api/preview?${params}`;
+  audioEl.src = `${game.past ? '/api/days/preview' : '/api/preview'}?${params}`;
   audioEl.load();
 }
 

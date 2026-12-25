@@ -3,12 +3,12 @@
 
 import { byId } from './dom.js';
 
-/** @typedef {'modal' | 'stats-modal' | 'help-modal'} DialogId */
+/** @typedef {'modal' | 'past-modal' | 'stats-modal' | 'help-modal'} DialogId */
 
 // Na ordem do index.html: com duas abertas (o resultado chega com a ajuda na tela), a
 // ultima fica por cima.
 /** @type {DialogId[]} */
-export const DIALOGS = ['modal', 'stats-modal', 'help-modal'];
+export const DIALOGS = ['modal', 'past-modal', 'stats-modal', 'help-modal'];
 
 /** @type {Element | null} */
 let returnFocus = null;

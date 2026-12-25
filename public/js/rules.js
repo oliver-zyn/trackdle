@@ -5,6 +5,7 @@ import { normalize, trackKey } from './normalize.js';
 
 /** @typedef {import('./types.js').Guess} Guess */
 /** @typedef {import('./types.js').Mode} Mode */
+/** @typedef {import('./types.js').PastRound} PastRound */
 /** @typedef {import('./types.js').Phase} Phase */
 /** @typedef {import('./types.js').Stats} Stats */
 /** @typedef {import('./types.js').Suggestion} Suggestion */
@@ -40,9 +41,44 @@ export function dayTime(day) {
  * Dia anterior ao dia do servidor, em UTC puro, sem o fuso do aparelho. Dia invalido: null.
  * @param {unknown} day
  */
-export function prevDay(day) {
+export const prevDay = day => daysBefore(day, 1);
+
+/**
+ * @param {unknown} day
+ * @param {number} count
+ */
+export function daysBefore(day, count) {
   const time = dayTime(day);
-  return time === null ? null : new Date(time - 86400000).toISOString().slice(0, 10);
+  return time === null ? null : new Date(time - count * 86400000).toISOString().slice(0, 10);
+}
+
+const WEEKDAYS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+
+/**
+ * Dia "YYYY-MM-DD" valido em portugues, sem o fuso do aparelho.
+ * @param {string} day
+ */
+export function dayNames(day) {
+  const [year, month, date] = day.split('-');
+  const weekday = WEEKDAYS[new Date(dayTime(day) ?? 0).getUTCDay()];
+  return { weekday, short: `${date}/${month}`, full: `${date}/${month}/${year}` };
+}
+
+/**
+ * Situacao de um dia anterior na lista: o texto curto da tela e o do leitor de tela.
+ * @param {PastRound | null} round
+ * @param {boolean} audio
+ * @returns {{ kind: 'won' | 'lost' | 'playing' | 'none' | 'new', text: string, spoken: string }}
+ */
+export function pastStatus(round, audio) {
+  const tries = round?.guesses.length ?? 0;
+  if (round?.phase === 'won') {
+    return { kind: 'won', text: `\u2713 ${tries}/${MAX_GUESSES}`, spoken: `acertou em ${tries} tentativa${tries !== 1 ? 's' : ''}` };
+  }
+  if (round?.phase === 'lost') return { kind: 'lost', text: `\u2717 X/${MAX_GUESSES}`, spoken: 'errou' };
+  if (!audio) return { kind: 'none', text: 'indisponível', spoken: 'indisponível, sem áudio no deezer' };
+  if (tries) return { kind: 'playing', text: 'em andamento', spoken: 'em andamento' };
+  return { kind: 'new', text: 'jogar', spoken: 'jogar' };
 }
 
 // Campos novos nas estatisticas (as chaves continuam as mesmas):
@@ -112,13 +148,14 @@ export function alreadyTried(track, guesses) {
 }
 
 /**
- * Texto de compartilhar.
- * @param {{ dayNumber: number, modeName: string, guesses: Guess[], phase: Phase, url: string }} game
+ * Texto de compartilhar. O de um dia anterior (pastDay) diz de que dia e.
+ * @param {{ dayNumber: number, modeName: string, guesses: Guess[], phase: Phase, url: string, pastDay?: string }} game
  */
-export function shareText({ dayNumber, modeName, guesses, phase, url }) {
+export function shareText({ dayNumber, modeName, guesses, phase, url, pastDay }) {
   const emojis = guesses.map(g => g.correct ? '\u{1F7E9}' : g.skipped ? '\u2B1C' : (g.correctArtist ? '\u{1F7E8}' : '\u{1F7E5}')).join('');
   const score = phase === 'won' ? `${guesses.length}/${MAX_GUESSES}` : `X/${MAX_GUESSES}`;
-  return `TRACKDLE #${dayNumber} (${modeName})\n${emojis}\n${score}\n${url}`;
+  const when = pastDay ? `\ndia anterior: ${dayNames(pastDay).full}` : '';
+  return `TRACKDLE #${dayNumber} (${modeName})${when}\n${emojis}\n${score}\n${url}`;
 }
 
 /**

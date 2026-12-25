@@ -8,6 +8,18 @@ export type DeezerData = Record<string, any>;
 
 export type Deezer = (pathAndQuery: string) => Promise<DeezerData>;
 
+// O Deezer respondeu com um erro dele ({"error": {...}}), e nao a rede.
+export class DeezerError extends Error {
+  code: unknown;
+  constructor(message: string, code: unknown) {
+    super(message);
+    this.code = code;
+  }
+}
+
+// Codigo do Deezer para "no data": a faixa nao existe (mais).
+export const DEEZER_NO_DATA = 800;
+
 // Cliente da API publica do Deezer. Recebe o fetch para os testes trocarem por
 // um falso. O Deezer responde erro com HTTP 200 ({"error": {...}}).
 export function createDeezer(fetchFn: FetchFn, timeoutMs: number = DEEZER_TIMEOUT_MS): Deezer {
@@ -17,7 +29,7 @@ export function createDeezer(fetchFn: FetchFn, timeoutMs: number = DEEZER_TIMEOU
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    if (data.error) throw new Error(data.error.message || 'erro do Deezer');
+    if (data.error) throw new DeezerError(data.error.message || 'erro do Deezer', data.error.code);
     return data;
   };
 }

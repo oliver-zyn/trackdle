@@ -46,8 +46,10 @@ test('contraste: a conta bate com os extremos conhecidos', () => {
 });
 
 test('contraste: todo texto usa uma cor com pelo menos 4,5:1', () => {
-  // Da pagina, das janelas, do player, da lista de sugestoes e das pilulas dos modos.
-  const dark = [tokens['--bg'], tokens['--surface'], tokens['--surface2'], '#1c1a16', over('rgba(255, 255, 255, 0.05)', tokens['--bg'])];
+  // Da pagina, das janelas, do player, da lista de sugestoes, das pilulas dos modos e do
+  // dia anterior destacado na lista.
+  const dark = [tokens['--bg'], tokens['--surface'], tokens['--surface2'], '#1c1a16', over('rgba(255, 255, 255, 0.05)', tokens['--bg']),
+    over('rgba(255, 255, 255, 0.05)', tokens['--surface'])];
   const highlighted = over('rgba(232, 160, 32, 0.14)', '#1c1a16');
   const bases = {
     '--text': [...dark, over('rgba(217, 95, 95, 0.08)', tokens['--surface2']), over('rgba(255, 255, 255, 0.1)', tokens['--surface'])],
@@ -97,7 +99,7 @@ test('toque: todo botão, link e campo tem pelo menos 44 px de altura', () => {
   const classes = [
     ...[...html.matchAll(/<(?:button|a|input)\s[^>]*?class="([^"]+)"/g)].map(m => m[1]),
     ...[...scripts.matchAll(/<button[^>]*class="([^"]+)"/g)].map(m => m[1]),
-    'mode-btn', 'sug-item',
+    'mode-btn', 'sug-item', 'past-day',
   ];
   assert.ok(classes.length >= 15);
   for (const names of classes) {
@@ -113,14 +115,15 @@ test('toque: todo botão, link e campo tem pelo menos 44 px de altura', () => {
 
 test('janelas: cada uma é um diálogo com título e recebe o foco', () => {
   const overlays = html.split('<div class="overlay hidden"').slice(1);
-  assert.equal(overlays.length, 3);
+  assert.equal(overlays.length, 4);
   for (const overlay of overlays) {
     const panel = overlay.match(/<div\s+class="modal"([^>]*)>/)[1];
     assert.match(panel, /role="dialog"/);
     assert.match(panel, /aria-modal="true"/);
     assert.match(panel, /tabindex="-1"/);
-    const title = panel.match(/aria-labelledby="([^"]+)"/)[1];
-    assert.ok(overlay.includes(`id="${title}"`), title);
+    for (const title of panel.match(/aria-labelledby="([^"]+)"/)[1].split(' ')) {
+      assert.ok(overlay.includes(`id="${title}"`), title);
+    }
   }
 });
 

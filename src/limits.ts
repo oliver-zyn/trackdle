@@ -1,4 +1,4 @@
-// Limite de pedidos por IP. Cada rota tem o seu contador, e so conta o que vai ao
+// Limite de pedidos por IP. Cada rota tem os seus contadores, e so conta o que vai ao
 // Deezer: o que ja esta guardado nao gasta limite de ninguem.
 import { isIPv6 } from 'node:net';
 
@@ -27,31 +27,31 @@ export function clientKey(ip: string | undefined): string {
 }
 
 export interface RateLimit {
-  // Conta mais um pedido; false quando o IP passou do limite do minuto.
+  // Conta mais um pedido; false quando o IP passou do limite da janela.
   allow: (ip: string | undefined) => boolean;
-  // Esquece os IPs cujo minuto ja passou; devolve quantos ficaram.
+  // Esquece os IPs cuja janela ja passou; devolve quantos ficaram.
   prune: () => number;
 }
 
-export function createRateLimit(maxPerMin: number, now: () => number): RateLimit {
+export function createRateLimit(max: number, now: () => number, windowMs: number = WINDOW_MS): RateLimit {
   const entries = new Map<string, { start: number; count: number }>();
   return {
     allow(ip) {
       const key = clientKey(ip);
       const time = now();
       const entry = entries.get(key);
-      if (!entry || time - entry.start >= WINDOW_MS) {
+      if (!entry || time - entry.start >= windowMs) {
         entries.set(key, { start: time, count: 1 });
         return true;
       }
-      if (entry.count >= maxPerMin) return false;
+      if (entry.count >= max) return false;
       entry.count++;
       return true;
     },
     prune() {
       const time = now();
       for (const [key, entry] of entries) {
-        if (time - entry.start >= WINDOW_MS) entries.delete(key);
+        if (time - entry.start >= windowMs) entries.delete(key);
       }
       return entries.size;
     },

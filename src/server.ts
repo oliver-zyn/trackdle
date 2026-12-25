@@ -24,7 +24,7 @@ try {
 
 let calendar: Calendar;
 try {
-  calendar = new Calendar({ file: CALENDAR_FILE, start: config.calendarStart });
+  calendar = new Calendar({ file: CALENDAR_FILE, start: config.calendarStart, archiveStart: config.archiveStart });
   // Na subida, o calendario precisa estar gravado: sem ele, um restart poderia
   // sortear outra musica para hoje.
   if (!calendar.sync(tracks, Date.now())) {

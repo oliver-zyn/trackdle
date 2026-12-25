@@ -45,6 +45,8 @@ class Element extends Target {
   getClientRects() { return []; }
   getBoundingClientRect() { return { top: 0, bottom: 0 }; }
   focus() {}
+  select() {}
+  setSelectionRange() {}
   click() { this.dispatch('click', { composedPath: () => [this] }); }
 }
 
@@ -89,9 +91,10 @@ export async function settle() {
 
 /**
  * Abre o jogo com a API falsa.
- * @param {{ storage?: object, now: number, today: (mode: string) => object, search?: string }} options
+ * @param {{ storage?: object, now: number, today: (mode: string) => object, past?: (url: URL) => { status?: number, body: unknown }, search?: string }} options
+ *   past responde as rotas /api/days
  */
-export async function openGame({ storage, now, today, search = '' }) {
+export async function openGame({ storage, now, today, past = () => ({ body: [] }), search = '' }) {
   mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now });
   const elements = {};
   for (const [tag, id] of [...html.matchAll(/<[a-z]+\b[^>]*?\sid="([^"]+)"[^>]*>/g)].map(m => [m[0], m[1]])) {
@@ -132,6 +135,10 @@ export async function openGame({ storage, now, today, search = '' }) {
     await net.wait;
     if (net.down) throw new TypeError('sem rede');
     const u = new URL(url, 'https://jogo.teste.invalid');
+    if (u.pathname.startsWith('/api/days')) {
+      const { status = 200, body } = past(u);
+      return new Response(JSON.stringify(body), { status });
+    }
     const mode = u.searchParams.get('mode');
     const modes = ['popular', 'rock'].map(id => ({ id, name: id, description: '', count: 9 }));
     return new Response(JSON.stringify(u.pathname === '/api/modes' ? modes : { mode, ...today(mode) }));
