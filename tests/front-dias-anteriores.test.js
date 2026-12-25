@@ -78,6 +78,13 @@ test('a lista diz que não conta, e mostra os dias jogados e o resultado', async
   assert.equal(visible('past-modal'), false);
 });
 
+test('teclado: com a lista aberta, a página atrás fica inerte, e o Esc fecha', async () => {
+  await openList();
+  assert.deepEqual([$('page').inert, $('past-modal').inert], [true, false]);
+  document.dispatch('keydown', { key: 'Escape' });
+  assert.deepEqual([visible('past-modal'), $('page').inert], [false, false]);
+});
+
 test('jogar um dia anterior não muda a rodada, a sequência nem as estatísticas de hoje', async () => {
   skip();
   commitGuess({ title: 'Outra', artist: 'Alguém' });
@@ -194,6 +201,19 @@ test('dia sem áudio: fica indisponível na lista, sem travar os outros nem sair
   row('2027-03-03').click();
   await settle();
   assert.equal(visible('past-bar'), true);
+  $('btn-back-today').click();
+  await settle();
+});
+
+test('dia já jogado que ficou sem áudio: ainda abre o resultado', async () => {
+  known.add('2027-03-08');
+  await openList();
+  assert.match(row('2027-03-08').attributes['aria-label'], /acertou em 2 tentativas/);
+  row('2027-03-08').click();
+  await settle();
+  await pass(600);
+  assert.deepEqual([visible('past-bar'), visible('modal')], [true, true]);
+  known.delete('2027-03-08');
   $('btn-back-today').click();
   await settle();
 });

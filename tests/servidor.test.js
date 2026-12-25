@@ -101,6 +101,20 @@ test('src/server.ts: sobe com a lista e o calendário da pasta, e liga o app ao 
   assert.equal((await realFetch(`${base}/api/today?mode=gama`)).status, 200);
 });
 
+test('src/server.ts: o ARCHIVE_START do ambiente vale nos dias anteriores', async t => {
+  const dir = tempDir(t);
+  fs.writeFileSync(path.join(dir, 'tracks.json'), JSON.stringify(inventedTracks()));
+  const days = async extra => {
+    const port = await freePort();
+    const server = run(t, { ...baseEnv(dir, port), ...extra });
+    assert.equal(await server.ready, undefined, server.output());
+    return (await realFetch(`http://127.0.0.1:${port}/api/days?mode=alfa`)).json();
+  };
+  // O calendario novo grava desde ontem (ou antes).
+  assert.ok((await days({ ARCHIVE_START: '2024-01-01' })).length > 0);
+  assert.deepEqual(await days({ ARCHIVE_START: addDays(toDay(Date.now()), 1) }), []);
+});
+
 test('src/server.ts: sem o tracks.json, sai com erro', async t => {
   const dir = tempDir(t);
   const server = run(t, baseEnv(dir, await freePort()));

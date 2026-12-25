@@ -176,6 +176,27 @@ test('faixa sem áudio: o dia aparece como indisponível, e os outros continuam'
   assert.deepEqual(await missing(), []);
 });
 
+test('faixa sem áudio na API, mas com o link do seed ainda valendo: o dia continua disponível', async t => {
+  const deezer = fakeDeezer();
+  const answer = deezer.fetch;
+  deezer.fetch = async url => (String(url).includes('/track/') ? new Response('{"preview": ""}') : answer(url));
+  const app = await startApp(t, { deezer });
+  assert.equal((await body(await app.get('/api/days/song?mode=alfa&day=2030-02-18'))).audio, true);
+});
+
+test('/api/reload também descarta o áudio e os avisos dos dias anteriores', async t => {
+  const silent = new Set();
+  const app = await startApp(t, { deezer: fakeDeezer({ silent }), reloadSecret: 'segredo' });
+  silent.add(app.calendar.entry('alfa', '2030-02-17', []).deezerId);
+  const open = async day => (await body(await app.get(`/api/days/song?mode=alfa&day=${day}`))).audio;
+  assert.deepEqual([await open('2030-02-18'), await open('2030-02-17')], [true, false]);
+  silent.clear();
+  const calls = app.deezer.calls.length;
+  await app.post('/api/reload', { 'x-reload-secret': 'segredo' });
+  assert.deepEqual([await open('2030-02-18'), await open('2030-02-17')], [true, true]);
+  assert.equal(app.deezer.calls.length, calls + 4); // /track/<id> e o mp3 de cada dia
+});
+
 test('Deezer fora do ar não marca o dia como indisponível', async t => {
   const deezer = fakeDeezer({ fail: ['deezer.com', 'cdn.teste.invalid'] });
   const app = await startApp(t, { deezer });
@@ -215,15 +236,15 @@ test('limites: quem joga vários dias não gasta o da música de hoje, e um IP n
   }
   // Dia ja guardado nao conta.
   for (let i = 0; i < 50; i++) assert.equal(await open(days[i % 10], '203.0.113.9'), 200);
-  // No minuto, 20 dias novos por IP.
-  let opened = 0;
-  app.clock.now += 60000;
-  for (const day of days.slice(10)) {
-    app.clock.now += 1000;
-    if (await open(day, '203.0.113.50') === 200) opened++;
+  // No minuto, 20 dias novos por IP, mesmo sem rajada.
+  const slow = [];
+  for (const day of days.slice(0, 25)) {
+    app.clock.now += 1500;
+    const res = await app.get(`/api/days/preview?mode=beta&day=${day}`, ip('203.0.113.50'));
+    await res.arrayBuffer();
+    slow.push(res.status);
   }
-  assert.ok(opened <= 20, `${opened} dias`);
-  assert.ok(opened >= Math.min(days.length - 10, 12), `${opened} dias`);
+  assert.deepEqual(slow, [...Array(20).fill(200), ...Array(5).fill(429)]);
 });
 
 test('limites: muitos IPs juntos deixam cota do Deezer para a música de hoje', async t => {
