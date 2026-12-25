@@ -32,7 +32,7 @@ body {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 32px 16px 64px;
+  padding: 20px 16px 64px;
   -webkit-tap-highlight-color: transparent;
 }
 .wrap {
@@ -40,7 +40,7 @@ body {
   max-width: 440px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 16px;
 }
 .hidden {
   display: none !important;
@@ -215,14 +215,14 @@ body {
 #view-game {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
 }
 
 .cover-wrap {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
 }
 .cover-frame {
   width: 280px;
