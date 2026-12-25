@@ -51,26 +51,35 @@ class Element extends Target {
 // Audio que so anda quando o teste manda.
 class Audio extends Element {
   readyState = 0;
-  currentTime = 0;
   paused = true;
   error = null;
   plays = 0;
-  load() { this.readyState = 0; this.currentTime = 0; this.settle?.('AbortError'); this.paused = true; }
+  // Atraso entre o evento "playing" e o som.
+  lag = 0;
+  position = 0;
+  since = null;
+  get currentTime() { return this.position + (this.since === null ? 0 : Math.max(0, Date.now() - this.since) / 1000); }
+  set currentTime(secs) { this.position = secs; if (this.since !== null) this.since = Date.now(); }
+  run() { this.since = Date.now() + this.lag; }
+  hold() { this.position = this.currentTime; this.since = null; }
+  load() { this.hold(); this.readyState = 0; this.position = 0; this.settle?.('AbortError'); this.paused = true; }
   play() {
     this.plays++;
     this.paused = false;
     return new Promise((resolve, reject) => {
       this.settle = name => { this.settle = null; if (name) reject(Object.assign(new Error(name), { name })); else resolve(); };
-      if (this.readyState >= 3) this.settle();
+      if (this.readyState >= 3) { this.run(); this.settle(); }
     });
   }
-  pause() { this.paused = true; this.settle?.('AbortError'); }
+  pause() { this.hold(); this.paused = true; this.settle?.('AbortError'); }
   // Chegou audio bastante para tocar.
   arrive() {
     this.readyState = 4;
     this.oncanplaythrough?.();
-    if (!this.paused) { this.settle?.(); this.onplaying?.(); }
+    if (!this.paused) { this.run(); this.settle?.(); this.onplaying?.(); }
   }
+  // A rede nao acompanhou.
+  stall() { this.hold(); this.readyState = 2; this.onwaiting?.(); }
 }
 
 /** Espera as respostas falsas andarem (as promessas; o relogio e o do teste). */
@@ -80,9 +89,9 @@ export async function settle() {
 
 /**
  * Abre o jogo com a API falsa.
- * @param {{ storage?: object, now: number, today: (mode: string) => object }} options
+ * @param {{ storage?: object, now: number, today: (mode: string) => object, search?: string }} options
  */
-export async function openGame({ storage, now, today }) {
+export async function openGame({ storage, now, today, search = '' }) {
   mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now });
   const elements = {};
   for (const [tag, id] of [...html.matchAll(/<[a-z]+\b[^>]*?\sid="([^"]+)"[^>]*>/g)].map(m => [m[0], m[1]])) {
@@ -102,12 +111,13 @@ export async function openGame({ storage, now, today }) {
   });
   const window = Object.assign(new Target(), {
     innerHeight: 800,
-    location: { href: 'https://jogo.teste.invalid/', origin: 'https://jogo.teste.invalid', search: '' },
-    history: { replaceState() {} },
+    location: { href: 'https://jogo.teste.invalid/', origin: 'https://jogo.teste.invalid', search },
+    history: { replaced: 0, replaceState() { this.replaced++; } },
     setTimeout: (...args) => globalThis.setTimeout(...args),
     setInterval: (...args) => globalThis.setInterval(...args),
   });
   const requests = [];
+  const net = { down: false, wait: null };
   const define = (name, get) => Object.defineProperty(globalThis, name, { configurable: true, get });
   define('document', () => document);
   define('window', () => window);
@@ -119,6 +129,8 @@ export async function openGame({ storage, now, today }) {
   globalThis.requestAnimationFrame = fn => globalThis.setTimeout(fn, 16);
   globalThis.fetch = async url => {
     requests.push(url);
+    await net.wait;
+    if (net.down) throw new TypeError('sem rede');
     const u = new URL(url, 'https://jogo.teste.invalid');
     const mode = u.searchParams.get('mode');
     const modes = ['popular', 'rock'].map(id => ({ id, name: id, description: '', count: 9 }));
@@ -136,6 +148,7 @@ export async function openGame({ storage, now, today }) {
     skip,
     document,
     window,
+    net,
     requests,
     visible: id => !elements[id].classes.has('hidden'),
     view: () => ['loading', 'error', 'game'].find(v => !elements[`view-${v}`].classes.has('hidden')),

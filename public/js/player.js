@@ -144,7 +144,7 @@ function startClock() {
   clearClock();
   renderDuration(false);
   const left = freezeBar();
-  progressTimer = window.setTimeout(() => stopAudio(), left * 1000);
+  progressTimer = window.setTimeout(endClock, left * 1000);
   const timer = progressTimer;
   requestAnimationFrame(() => {
     // Parou ou recomecou antes deste quadro: a barra ja esta no lugar certo.
@@ -152,6 +152,13 @@ function startClock() {
     const fill = byId('progress-fill');
     fill.style.transition = `width ${left}s linear`; fill.style.width = `${barPercent(currentSecs())}%`;
   });
+}
+
+// O som pode sair um pouco depois do evento "playing" (saida de audio ainda abrindo, fone sem
+// fio): se a posicao nao chegou ao fim do trecho, conta o que falta.
+function endClock() {
+  const missing = currentSecs() - audioEl.currentTime;
+  if (missing > 0.05 && !audioEl.paused && !audioEl.ended) startClock(); else stopAudio();
 }
 
 // A rede nao acompanhou: a espera nao gasta o tempo do trecho.

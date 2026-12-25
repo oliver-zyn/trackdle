@@ -38,14 +38,23 @@ test('áudio já carregado: toca na hora, pelo tempo do trecho', async () => {
   assert.equal(playing(), false);
 });
 
+test('som que sai depois do evento "playing": o trecho não encurta', async () => {
+  audio.lag = 300;
+  $('btn-play').click();
+  await settle();
+  await pass(1000);
+  assert.equal(playing(), true);
+  await pass(300);
+  assert.equal(playing(), false);
+  audio.lag = 0;
+});
+
 test('rede lenta no meio do trecho: a espera não corta o que falta', async () => {
   skip();
   $('btn-play').click();
   await settle();
   await pass(500);
-  audio.currentTime = 0.5;
-  audio.readyState = 2;
-  audio.onwaiting();
+  audio.stall();
   assert.deepEqual([$('progress-fill').style.transition, $('progress-fill').style.width], ['none', '3.125%']);
   await pass(8000);
   assert.equal(playing(), true);
@@ -77,4 +86,17 @@ test('carga que falha depois do toque: só o aviso do player', async () => {
   assert.equal(playing(), false);
   assert.equal($('player-error').classes.has('hidden'), false);
   assert.equal(document.querySelector('.toast'), null);
+});
+
+test('play() recusado pelo navegador: volta ao início e avisa', async () => {
+  $('btn-audio-retry').click();
+  audio.error = null;
+  $('btn-play').click();
+  const original = console.error;
+  console.error = () => {};
+  audio.settle('NotAllowedError');
+  await settle();
+  console.error = original;
+  assert.equal(playing(), false);
+  assert.equal(document.querySelector('.toast').textContent, 'erro ao tocar áudio');
 });
