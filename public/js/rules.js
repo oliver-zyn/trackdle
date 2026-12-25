@@ -4,12 +4,15 @@
 import { normalize, trackKey } from './normalize.js';
 
 /** @typedef {import('./types.js').Guess} Guess */
+/** @typedef {import('./types.js').Mode} Mode */
 /** @typedef {import('./types.js').Phase} Phase */
 /** @typedef {import('./types.js').Stats} Stats */
 /** @typedef {import('./types.js').Suggestion} Suggestion */
 
 export const MAX_GUESSES = 5;
 export const AUDIO_SECS = [1, 2, 5, 10, 16, 30];
+/** Degraus da barra do player: um por tentativa. */
+export const STEP_SECS = AUDIO_SECS.slice(0, MAX_GUESSES);
 export const BLUR_STEPS = [22, 14, 7, 3, 0.5, 0];
 export const BRIGHT_STEPS = [0.28, 0.45, 0.65, 0.82, 0.96, 1];
 
@@ -116,6 +119,54 @@ export function shareText({ dayNumber, modeName, guesses, phase, url }) {
   const emojis = guesses.map(g => g.correct ? '\u{1F7E9}' : g.skipped ? '\u2B1C' : (g.correctArtist ? '\u{1F7E8}' : '\u{1F7E5}')).join('');
   const score = phase === 'won' ? `${guesses.length}/${MAX_GUESSES}` : `X/${MAX_GUESSES}`;
   return `TRACKDLE #${dayNumber} (${modeName})\n${emojis}\n${score}\n${url}`;
+}
+
+/**
+ * Segundos do trecho: o degrau da tentativa ou, no fim da rodada, o trecho completo.
+ * @param {Phase} phase
+ * @param {number} guessCount
+ */
+export function clipSecs(phase, guessCount) {
+  return phase === 'playing' ? STEP_SECS[Math.min(guessCount, STEP_SECS.length - 1)] : AUDIO_SECS[AUDIO_SECS.length - 1];
+}
+
+/**
+ * Onde um tempo cai na barra, em %: ela vai de 0 ao ultimo degrau.
+ * @param {number} secs
+ */
+export function barPercent(secs) {
+  return Math.min(secs / STEP_SECS[STEP_SECS.length - 1], 1) * 100;
+}
+
+/**
+ * O que o leitor de tela ouve quando as sugestoes chegam.
+ * @param {number} count
+ */
+export function suggestionsNote(count) {
+  return `${count} ${count === 1 ? 'sugestão' : 'sugestões'}. setas para navegar, enter escolhe a primeira.`;
+}
+
+/**
+ * Endereco que abre o jogo direto num modo.
+ * @param {string} origin
+ * @param {string} mode
+ */
+export function modeUrl(origin, mode) {
+  return `${origin}/?mode=${encodeURIComponent(mode)}`;
+}
+
+/**
+ * Modo da abertura: o do link (?mode=), se existir; senao, o ultimo jogado; senao, o primeiro.
+ * @param {{ search: string, saved: string | null, modes: Mode[] }} from
+ * @returns {{ mode: string, fromLink: boolean }}
+ */
+export function openingMode({ search, saved, modes }) {
+  /** @param {string} id */
+  const exists = id => modes.some(m => m.id === id);
+  const linked = new URLSearchParams(search).get('mode');
+  if (linked && exists(linked)) return { mode: linked, fromLink: true };
+  const last = saved || 'popular';
+  return { mode: exists(last) ? last : modes[0]?.id || 'popular', fromLink: false };
 }
 
 /**

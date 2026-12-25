@@ -49,6 +49,11 @@ export interface TrackdleApp {
   prunePreviewCache: () => void;
 }
 
+// Pagina da faixa no Deezer. O calendario guarda null quando a faixa veio sem id.
+function deezerPage(id: number | null): string | null {
+  return id !== null && Number.isSafeInteger(id) && id > 0 ? `https://www.deezer.com/track/${id}` : null;
+}
+
 // Compara o segredo em tempo constante. Os dois lados viram sha256 (32 bytes), porque
 // o timingSafeEqual exige o mesmo tamanho e o tamanho do segredo tambem nao deve vazar.
 function sameSecret(given: unknown, expected: string): boolean {
@@ -240,6 +245,7 @@ export function createApp({
       day,
       nextDayIn: calendar.secondsToNextDay(time),
       dayNumber: track.number,
+      deezerUrl: deezerPage(track.deezerId),
     });
   });
 

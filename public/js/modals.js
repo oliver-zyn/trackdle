@@ -1,12 +1,15 @@
 // @ts-check
 // Janelas: resultado da rodada (com compartilhar), estatisticas e ajuda.
 
+import { DIALOGS, closeDialog, isOpen, openDialog, topDialog } from './dialogs.js';
 import { byId, imgById, showToast } from './dom.js';
 import {
-  MAX_GUESSES, currentStreak, formatRemaining, resultLabel, shareText,
+  MAX_GUESSES, currentStreak, formatRemaining, modeUrl, resultLabel, shareText,
 } from './rules.js';
 import { game, today } from './state.js';
 import { dayResult, loadState, loadStats } from './storage.js';
+
+/** @typedef {import('./dialogs.js').DialogId} DialogId */
 
 /** @type {(mode: string) => unknown} */
 let goToMode = () => {};
@@ -42,14 +45,14 @@ export function showModal() {
   const daily = today();
   const modal = byId('modal');
   const shownFor = `${game.currentMode}|${daily.day}`;
-  if (!modal.classList.contains('hidden') && modal.dataset.shownFor === shownFor) return;
+  if (isOpen('modal') && modal.dataset.shownFor === shownFor) return;
   const won = game.phase === 'won';
   const cover = imgById('modal-cover');
   cover.style.display = '';
   cover.onerror = () => { cover.style.display = 'none'; };
   cover.src = daily.cover;
   byId('modal-title').textContent = won ? 'acertou!' : 'era essa!';
-  byId('modal-title').style.color = won ? '#E8A020' : '#F5F0E8';
+  byId('modal-title').classList.toggle('won', won);
   byId('modal-album').textContent = daily.title;
   byId('modal-artist').textContent = daily.artist;
   // Sem album, a linha some em vez de ficar "álbum: ".
@@ -61,11 +64,20 @@ export function showModal() {
   const stats = loadStats();
   byId('modal-streak').textContent = String(currentStreak(stats, daily.day));
   byId('modal-best').textContent = String(stats.maxStreak || 0);
+  renderDeezerLink(daily.deezerUrl);
   renderNext();
   hideShareText();
   startCountdown();
   modal.dataset.shownFor = shownFor;
-  modal.classList.remove('hidden');
+  openDialog('modal');
+}
+
+// O endereco so entra na pagina aqui, com a rodada terminada: antes, ele entregaria a resposta.
+/** @param {string | null | undefined} url */
+function renderDeezerLink(url) {
+  const link = byId('btn-deezer');
+  if (url) link.setAttribute('href', url); else link.removeAttribute('href');
+  link.classList.toggle('hidden', !url);
 }
 
 // Botoes dos outros modos: os que faltam levam direto para o modo; os jogados ficam apagados.
@@ -105,7 +117,8 @@ function renderNext() {
 }
 
 export function hideModal() {
-  byId('modal').classList.add('hidden');
+  closeDialog('modal');
+  renderDeezerLink(null);
   if (countdownInterval) { clearInterval(countdownInterval); countdownInterval = 0; }
 }
 
@@ -116,7 +129,7 @@ function share() {
     modeName,
     guesses: game.guesses,
     phase: game.phase,
-    url: window.location.origin,
+    url: modeUrl(window.location.origin, game.currentMode),
   });
   hideShareText();
   if (navigator.share) {
@@ -183,11 +196,16 @@ export function showStats() {
     `;
   }
 
-  byId('stats-modal').classList.remove('hidden');
+  openDialog('stats-modal');
 }
 
 export function showHelp() {
-  byId('help-modal').classList.remove('hidden');
+  openDialog('help-modal');
+}
+
+/** @param {DialogId} id */
+function close(id) {
+  if (id === 'modal') hideModal(); else closeDialog(id);
 }
 
 /**
@@ -201,16 +219,21 @@ export function initModals(switchMode) {
   byId('btn-see-result').addEventListener('click', showModal);
   byId('btn-share').addEventListener('click', share);
   byId('btn-close-modal').addEventListener('click', hideModal);
-  byId('btn-close-stats').addEventListener('click', () => byId('stats-modal').classList.add('hidden'));
-  byId('btn-close-help').addEventListener('click', () => byId('help-modal').classList.add('hidden'));
+  byId('btn-close-stats').addEventListener('click', () => close('stats-modal'));
+  byId('btn-close-help').addEventListener('click', () => close('help-modal'));
 
   // Clique no fundo fecha a janela; clique dentro dela nao sai dela.
-  for (const id of ['modal', 'stats-modal', 'help-modal']) {
+  for (const id of DIALOGS) {
     const overlay = byId(id);
     overlay.addEventListener('click', e => {
-      if (e.target !== overlay) return;
-      if (id === 'modal') hideModal(); else overlay.classList.add('hidden');
+      if (e.target === overlay) close(id);
     });
     overlay.querySelector('.modal')?.addEventListener('click', e => e.stopPropagation());
   }
+  document.addEventListener('keydown', e => {
+    // O Esc que cancela a composicao de um acento (IME) nao fecha a janela.
+    if (e.key !== 'Escape' || e.isComposing) return;
+    const top = topDialog();
+    if (top) close(top);
+  });
 }

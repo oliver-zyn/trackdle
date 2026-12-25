@@ -11,12 +11,17 @@
   --surface2: #1e1b17;
   --border: rgba(255, 255, 255, 0.1);
   --text: #f5f0e8;
-  --muted: rgba(245, 240, 232, 0.38);
+  --soft: rgba(245, 240, 232, 0.82);
+  --muted: rgba(245, 240, 232, 0.58);
+  /* texto sobre o ambar */
+  --ink: #0a0908;
   --amber: #e8a020;
   --green: #5cb85c;
   --red: #d95f5f;
   --mono: "Space Mono", monospace;
   --serif: "Playfair Display", serif;
+  /* lado minimo do que se toca */
+  --tap: 44px;
 }
 body {
   background: var(--bg);
@@ -27,7 +32,7 @@ body {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 32px 16px 64px;
+  padding: 20px 16px 64px;
   -webkit-tap-highlight-color: transparent;
 }
 .wrap {
@@ -35,10 +40,23 @@ body {
   max-width: 440px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 16px;
 }
 .hidden {
   display: none !important;
+}
+/* So para leitor de tela. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
 }
 
 .logo {
@@ -68,8 +86,8 @@ body {
   background: none;
   border: 1px solid var(--border);
   color: var(--muted);
-  width: 36px;
-  height: 36px;
+  width: var(--tap);
+  height: var(--tap);
   border-radius: 8px;
   cursor: pointer;
   font-size: 16px;
@@ -104,8 +122,9 @@ body {
   color: var(--muted);
   font-family: var(--mono);
   font-size: 11px;
+  min-height: var(--tap);
   padding: 7px 14px;
-  border-radius: 20px;
+  border-radius: 22px;
   cursor: pointer;
   transition: all 0.3s ease;
   white-space: nowrap;
@@ -116,7 +135,7 @@ body {
 }
 .mode-btn.active {
   background: var(--amber);
-  color: #0a0908;
+  color: var(--ink);
   border-color: var(--amber);
   font-weight: 700;
 }
@@ -131,7 +150,7 @@ body {
   color: var(--red);
 }
 .mode-btn.active .st {
-  color: #0a0908;
+  color: var(--ink);
 }
 
 .loader {
@@ -178,9 +197,10 @@ body {
 }
 .btn-retry {
   background: var(--amber);
-  color: #0a0908;
+  color: var(--ink);
   border: none;
   border-radius: 9px;
+  min-height: var(--tap);
   padding: 12px 28px;
   font-family: var(--mono);
   font-size: 13px;
@@ -195,14 +215,14 @@ body {
 #view-game {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
 }
 
 .cover-wrap {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
 }
 .cover-frame {
   width: 280px;
@@ -301,9 +321,7 @@ body {
   background: var(--amber);
   border: none;
   cursor: pointer;
-  font-size: 17px;
-  color: #0a0908;
-  font-weight: bold;
+  color: var(--ink);
   flex-shrink: 0;
   transition:
     transform 0.15s,
@@ -317,6 +335,13 @@ body {
 }
 .btn-play:active:not(:disabled) {
   transform: scale(0.95);
+}
+.btn-play .icon-stop,
+.btn-play.playing .icon-play {
+  display: none;
+}
+.btn-play.playing .icon-stop {
+  display: block;
 }
 .btn-play:disabled {
   opacity: 0.4;
@@ -334,34 +359,53 @@ body {
 .volume-wrap {
   display: flex;
   align-items: center;
-  gap: 6px;
   margin-left: auto;
   flex-shrink: 0;
 }
-.volume-icon {
+.btn-mute {
+  width: var(--tap);
+  height: var(--tap);
+  /* o icone tem 16px: a area de toque avanca sobre o vao ate o texto */
+  margin-left: -14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: 0;
+  border-radius: 8px;
   color: var(--muted);
   cursor: pointer;
   flex-shrink: 0;
   transition: color 0.2s;
 }
-.volume-icon:hover {
+.btn-mute:hover {
   color: var(--text);
 }
 .volume-slider {
   -webkit-appearance: none;
   appearance: none;
   width: 60px;
+  height: var(--tap);
+  background: none;
+  cursor: pointer;
+}
+/* A trilha tem 3px, mas o toque vale na altura toda do controle. */
+.volume-slider::-webkit-slider-runnable-track {
   height: 3px;
   background: rgba(255, 255, 255, 0.15);
   border-radius: 99px;
-  outline: none;
-  cursor: pointer;
+}
+.volume-slider::-moz-range-track {
+  height: 3px;
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 99px;
 }
 .volume-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: 12px;
   height: 12px;
+  margin-top: -4.5px;
   border-radius: 50%;
   background: var(--amber);
   cursor: pointer;
@@ -376,16 +420,52 @@ body {
 }
 
 .progress-bar {
-  height: 3px;
+  position: relative;
+  height: 6px;
   background: rgba(255, 255, 255, 0.1);
   border-radius: 99px;
   overflow: hidden;
 }
+.progress-open,
 .progress-fill {
-  height: 100%;
-  background: var(--amber);
-  border-radius: 99px;
+  position: absolute;
+  inset: 0 auto 0 0;
   width: 0%;
+}
+.progress-open {
+  background: rgba(255, 255, 255, 0.22);
+  transition: width 0.4s;
+}
+.progress-fill {
+  background: var(--amber);
+}
+/* Vaos entre os degraus, da cor do fundo do player. */
+.progress-cuts span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -2px;
+  background: var(--surface2);
+}
+.progress-labels {
+  position: relative;
+  height: 14px;
+  margin-top: 6px;
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--muted);
+}
+.progress-labels span {
+  position: absolute;
+  transform: translateX(-100%);
+}
+.progress-labels .current {
+  color: var(--amber);
+  font-weight: 700;
+}
+.progress.ended .progress-labels {
+  display: none;
 }
 .player-error {
   display: flex;
@@ -400,7 +480,7 @@ body {
   flex: 1;
   font-size: 11px;
   line-height: 1.6;
-  color: var(--red);
+  color: var(--text);
 }
 .btn-audio-retry {
   background: transparent;
@@ -408,6 +488,7 @@ body {
   color: var(--text);
   font-family: var(--mono);
   font-size: 11px;
+  min-height: var(--tap);
   padding: 8px 12px;
   border-radius: 7px;
   cursor: pointer;
@@ -447,7 +528,21 @@ body {
 .guess-icon {
   min-width: 18px;
 }
+.guess-row-hit .guess-icon {
+  color: var(--green);
+}
+.guess-row-artist .guess-icon {
+  color: var(--amber);
+}
+.guess-row-miss .guess-icon {
+  color: var(--red);
+}
+.guess-row-skip .guess-icon,
+.guess-row-skip .guess-text {
+  color: var(--muted);
+}
 .guess-text {
+  color: var(--soft);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -464,6 +559,7 @@ body {
   color: var(--muted);
   font-family: var(--mono);
   font-size: 12px;
+  min-height: var(--tap);
   padding: 11px;
   border-radius: 8px;
   cursor: pointer;
@@ -490,6 +586,7 @@ body {
   color: var(--text);
   font-family: var(--mono);
   font-size: 14px;
+  min-height: var(--tap);
   padding: 13px 16px;
   outline: none;
   transition: border-color 0.2s;
@@ -498,7 +595,8 @@ body {
   border-color: var(--amber);
 }
 .ginput::placeholder {
-  color: rgba(245, 240, 232, 0.22);
+  color: var(--muted);
+  opacity: 1;
 }
 /* Abre acima do campo; o js/search.js passa para baixo (.below) quando nao cabe. */
 .dropdown {
@@ -551,20 +649,22 @@ body {
 }
 .sug-item[aria-disabled="true"] {
   cursor: not-allowed;
-  opacity: 0.45;
 }
 .sug-album {
   color: var(--amber);
 }
+.sug-item[aria-disabled="true"] .sug-album {
+  color: var(--muted);
+}
 .sug-artist {
   font-size: 11px;
-  color: rgba(245, 240, 232, 0.58);
+  color: var(--muted);
 }
 .sug-hint {
   padding: 8px 16px;
   border-top: 1px solid var(--border);
   font-size: 11px;
-  color: rgba(245, 240, 232, 0.58);
+  color: var(--muted);
 }
 .sug-loading {
   padding: 12px 16px;
@@ -582,6 +682,7 @@ body {
 .sug-retry {
   display: block;
   margin: 8px auto 0;
+  min-height: var(--tap);
   padding: 10px 14px;
   background: none;
   border: 1px solid var(--border);
@@ -603,9 +704,10 @@ body {
 .btn-skip {
   background: transparent;
   border: 1px solid rgba(255, 255, 255, 0.16);
-  color: rgba(245, 240, 232, 0.45);
+  color: var(--muted);
   font-family: var(--mono);
   font-size: 12px;
+  min-height: var(--tap);
   padding: 10px 22px;
   border-radius: 8px;
   cursor: pointer;
@@ -618,7 +720,7 @@ body {
 }
 .att-left {
   font-size: 11px;
-  color: rgba(245, 240, 232, 0.26);
+  color: var(--muted);
   margin-left: auto;
 }
 
@@ -648,6 +750,10 @@ body {
   /* rola por dentro sem arrastar a pagina atras */
   overscroll-behavior: contain;
 }
+/* Recebe o foco so para o teclado e o leitor de tela comecarem dali. */
+.modal:focus {
+  outline: none;
+}
 .modal-cover {
   width: 96px;
   height: 96px;
@@ -662,6 +768,9 @@ body {
   font-size: 26px;
   margin-bottom: 10px;
 }
+.modal-title.won {
+  color: var(--amber);
+}
 .modal-album {
   font-size: 16px;
   margin-bottom: 4px;
@@ -673,7 +782,7 @@ body {
 }
 .modal-track {
   font-size: 11px;
-  color: rgba(245, 240, 232, 0.25);
+  color: var(--muted);
   font-style: italic;
   margin-bottom: 10px;
 }
@@ -711,7 +820,7 @@ body {
   gap: 6px;
 }
 .next-grid button {
-  min-height: 44px;
+  min-height: var(--tap);
   font-family: var(--mono);
   font-size: 12px;
   border-radius: 9px;
@@ -733,9 +842,10 @@ body {
   display: block;
   width: 100%;
   background: var(--amber);
-  color: #0a0908;
+  color: var(--ink);
   border: none;
   border-radius: 9px;
+  min-height: var(--tap);
   padding: 13px;
   font-family: var(--mono);
   font-size: 13px;
@@ -746,6 +856,24 @@ body {
 }
 .btn-share:hover {
   opacity: 0.85;
+}
+.btn-deezer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: var(--tap);
+  margin-bottom: 10px;
+  padding: 10px;
+  border: 1px solid var(--amber);
+  border-radius: 9px;
+  color: var(--text);
+  font-size: 13px;
+  text-decoration: none;
+  transition: background 0.2s;
+}
+.btn-deezer:hover {
+  background: rgba(232, 160, 32, 0.16);
 }
 .note {
   font-size: 11px;
@@ -782,6 +910,7 @@ body {
   color: var(--muted);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 9px;
+  min-height: var(--tap);
   padding: 10px;
   font-family: var(--mono);
   font-size: 12px;
@@ -841,11 +970,12 @@ body {
   justify-content: flex-end;
   padding: 0 6px;
   font-size: 10px;
-  color: var(--bg);
+  color: var(--text);
   font-weight: 700;
   transition: width 0.6s ease;
 }
 .dist-bar.highlight {
+  color: var(--ink);
   background: var(--amber);
 }
 
@@ -872,7 +1002,7 @@ body {
   text-align: left;
   font-size: 13px;
   line-height: 1.7;
-  color: rgba(245, 240, 232, 0.75);
+  color: var(--soft);
 }
 .help-content strong {
   color: var(--text);
@@ -893,7 +1023,7 @@ body {
   height: 26px;
   border-radius: 50%;
   background: var(--amber);
-  color: #0a0908;
+  color: var(--ink);
   font-size: 12px;
   font-weight: 700;
   display: flex;

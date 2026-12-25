@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  AUDIO_SECS, alreadyTried, applyResult, currentStreak, dayTime, emptyStats, formatRemaining,
-  judgeGuess, prevDay, resultLabel, shareText,
+  AUDIO_SECS, STEP_SECS, alreadyTried, applyResult, barPercent, clipSecs, currentStreak, dayTime, emptyStats, formatRemaining,
+  judgeGuess, modeUrl, openingMode, prevDay, resultLabel, shareText,
 } from '../public/js/rules.js';
 import { trackKey } from '../public/js/normalize.js';
 
@@ -93,6 +93,24 @@ test('texto de compartilhar: igual ao de antes, sem nomes de músicas', () => {
     'TRACKDLE #1 (Rock)\n⬜\nX/5\nu');
 });
 
+test('link do modo: o endereço compartilhado abre o mesmo modo', () => {
+  const modes = ['popular', 'br', 'rock'].map(id => ({ id, name: id, description: '', count: 1 }));
+  const { search } = new URL(modeUrl('https://trackdle.com.br', 'br'));
+  assert.equal(search, '?mode=br');
+  assert.deepEqual(openingMode({ search, saved: 'rock', modes }), { mode: 'br', fromLink: true });
+});
+
+test('abertura: sem link, ou com um modo que não existe, vale o último jogado', () => {
+  const modes = ['alfa', 'popular', 'rock'].map(id => ({ id, name: id, description: '', count: 1 }));
+  const open = (search, saved, list = modes) => openingMode({ search, saved, modes: list });
+  for (const search of ['', '?mode=', '?mode=nada', '?mode=__proto__', '?mode=ROCK', '?mode[]=rock', '?utm=rock']) {
+    assert.deepEqual(open(search, 'rock'), { mode: 'rock', fromLink: false }, search);
+    assert.equal(open(search, null).mode, 'popular', search);
+    assert.equal(open(search, 'saiu').mode, 'alfa', search);
+  }
+  assert.equal(open('', null, []).mode, 'popular');
+});
+
 test('contagem até a próxima música e rótulo dos modos', () => {
   assert.equal(formatRemaining(3723000), '01:02:03');
   assert.equal(formatRemaining(0), null);
@@ -103,4 +121,15 @@ test('contagem até a próxima música e rótulo dos modos', () => {
 // O README promete estes tempos; o ultimo e o do trecho completo, no fim da rodada.
 test('duração do trecho a cada tentativa', () => {
   assert.deepEqual(AUDIO_SECS, [1, 2, 5, 10, 16, 30]);
+});
+
+test('barra do player: um degrau por tentativa, na escala de 16 s', () => {
+  assert.deepEqual(STEP_SECS, [1, 2, 5, 10, 16]);
+  assert.deepEqual([0, 1, 2, 3, 4].map(n => clipSecs('playing', n)), STEP_SECS);
+  assert.deepEqual(STEP_SECS.map(barPercent), [6.25, 12.5, 31.25, 62.5, 100]);
+});
+
+test('barra do player: no fim da rodada, o trecho completo enche a barra', () => {
+  for (const phase of ['won', 'lost']) assert.equal(clipSecs(phase, 1), 30);
+  assert.equal(barPercent(30), 100);
 });

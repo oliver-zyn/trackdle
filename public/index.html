@@ -14,7 +14,22 @@
       content="Adivinhe a música do dia pelo trecho de áudio!"
     />
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:site_name" content="TRACKDLE" />
+    <!-- Endereco completo: quem monta a previa do link nao aceita caminho relativo. -->
+    <meta property="og:url" content="https://trackdle.com.br/" />
+    <meta property="og:image" content="https://trackdle.com.br/og.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="TRACKDLE: adivinhe a música do dia pelo trecho de áudio"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#E8A020" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="icons/icon-180.png" />
     <link
       rel="icon"
       href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text x='50' y='50' text-anchor='middle' dominant-baseline='central' font-size='110' fill='%23E8A020'>&#9673;</text></svg>"
@@ -28,7 +43,7 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <div class="wrap">
+    <div class="wrap" id="page">
       <div class="logo">
         <span class="logo-disc">&#9673;</span>
         <h1>TRACKDLE</h1>
@@ -98,39 +113,70 @@
               id="btn-play"
               aria-label="tocar trecho"
             >
-              &#9654;
+              <svg
+                class="icon-play"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M7 4v16l13-8z" />
+              </svg>
+              <svg
+                class="icon-stop"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <rect x="5" y="5" width="14" height="14" rx="1.5" />
+              </svg>
             </button>
             <div class="player-info">
               <div class="round-label" id="round-label">tentativa 1 de 5</div>
               <div class="dur-label" id="dur-label">ouvir 1 segundo</div>
             </div>
             <div class="volume-wrap">
-              <svg
-                class="volume-icon"
-                id="volume-icon"
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
+              <button
+                class="btn-mute"
+                id="btn-mute"
+                aria-label="silenciar"
+                aria-pressed="false"
               >
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                <path id="volume-waves" d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-              </svg>
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <path id="volume-waves" d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                </svg>
+              </button>
               <input
                 type="range"
                 class="volume-slider"
                 id="volume-slider"
+                aria-label="volume"
                 min="0"
                 max="100"
                 value="80"
               />
             </div>
           </div>
-          <div class="progress-bar">
-            <div class="progress-fill" id="progress-fill"></div>
+          <div class="progress" id="progress" aria-hidden="true">
+            <div class="progress-bar">
+              <div class="progress-open" id="progress-open"></div>
+              <div class="progress-fill" id="progress-fill"></div>
+              <div class="progress-cuts" id="progress-cuts"></div>
+            </div>
+            <div class="progress-labels" id="progress-labels"></div>
           </div>
           <div class="player-error hidden" id="player-error" role="alert">
             <p>
@@ -160,9 +206,14 @@
               type="text"
               placeholder="nome da música ou artista..."
               autocomplete="off"
+              role="combobox"
+              aria-label="nome da música ou artista"
+              aria-autocomplete="list"
+              aria-expanded="false"
             />
             <div class="dropdown hidden" id="dropdown"></div>
           </div>
+          <p class="sr-only" id="search-status" role="status"></p>
           <div class="input-row">
             <button class="btn-skip" id="btn-skip">pular &#8594;</button>
             <span class="att-left" id="att-left">5 tentativas restantes</span>
@@ -172,7 +223,13 @@
     </div>
 
     <div class="overlay hidden" id="modal">
-      <div class="modal">
+      <div
+        class="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-title"
+        tabindex="-1"
+      >
         <img class="modal-cover" id="modal-cover" src="" alt="" />
         <p class="modal-title" id="modal-title"></p>
         <p class="modal-album" id="modal-album"></p>
@@ -200,6 +257,13 @@
         <button class="btn-share" id="btn-share">
           compartilhar resultado
         </button>
+        <a
+          class="btn-deezer hidden"
+          id="btn-deezer"
+          target="_blank"
+          rel="noopener noreferrer"
+          >ouvir no deezer</a
+        >
         <div class="next" id="modal-next"></div>
         <p class="modal-countdown" id="modal-countdown"></p>
         <button class="btn-close" id="btn-close-modal">fechar</button>
@@ -207,8 +271,16 @@
     </div>
 
     <div class="overlay hidden" id="stats-modal">
-      <div class="modal">
-        <p class="modal-title" style="margin-bottom: 20px">estatísticas</p>
+      <div
+        class="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="stats-title"
+        tabindex="-1"
+      >
+        <p class="modal-title" id="stats-title" style="margin-bottom: 20px">
+          estatísticas
+        </p>
         <div class="stats-grid" id="stats-grid"></div>
         <p class="dist-title">distribuição de tentativas</p>
         <div id="stats-dist"></div>
@@ -223,8 +295,16 @@
     </div>
 
     <div class="overlay hidden" id="help-modal">
-      <div class="modal">
-        <p class="modal-title" style="margin-bottom: 20px">como jogar</p>
+      <div
+        class="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="help-title"
+        tabindex="-1"
+      >
+        <p class="modal-title" id="help-title" style="margin-bottom: 20px">
+          como jogar
+        </p>
         <div class="help-content">
           <p>
             adivinhe a <strong>música do dia</strong> ouvindo trechos cada vez
@@ -246,7 +326,8 @@
             <div class="help-step">
               <span class="help-num">4</span>
               <span
-                >a cada erro, o trecho fica <strong>mais longo</strong> e a capa
+                >a cada erro ou pulo, o trecho fica
+                <strong>mais longo</strong> (1, 2, 5, 10 e 16 segundos) e a capa
                 mais <strong>visível</strong></span
               >
             </div>
