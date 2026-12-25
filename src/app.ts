@@ -1,10 +1,10 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import express from 'express';
-import type { RequestHandler } from 'express';
 import { addDays, normalize } from './calendar.ts';
 import type { Calendar, CalendarEntry } from './calendar.ts';
 import { getCategory, listModes } from './modes.ts';
+import { createRateLimit } from './limits.ts';
 import { uniqueTracks } from './search.ts';
 import type { SearchResult } from './search.ts';
 import { sendAudio } from './audio.ts';
@@ -18,6 +18,16 @@ const PREVIEW_TTL_MS = 10 * 60 * 1000;
 const AUDIO_ERROR = 'não foi possível carregar o áudio do deezer. tente novamente em instantes.';
 const SEARCH_ERROR = 'busca indisponível: o deezer não respondeu. tente novamente em instantes.';
 const CALENDAR_ERROR = 'música do dia indisponível. tente de novo em instantes.';
+const DAY_ERROR = 'o áudio deste dia não está mais disponível. recarregue a página.';
+const LIMIT_ERROR = 'muitas requisições. tente novamente em breve.';
+const QUERY_ERROR = 'busca longa demais. use até 100 letras.';
+// Buscas novas por minuto e IP: quem joga faz de 3 a 10, e as repetidas saem do cache.
+const SEARCHES_PER_MIN = 60;
+// Downloads por minuto e IP. No dia a dia sao no maximo 2 por modo (hoje e ontem), para
+// todos os jogadores somados; so chega aqui quem insiste com o Deezer fora do ar.
+const DOWNLOADS_PER_MIN = 20;
+// Igual ao maxlength do campo no index.html.
+const SEARCH_MAX_CHARS = 100;
 const SEARCH_CACHE_TTL = 600000;
 const SEARCH_MAX_RESULTS = 5;
 // O Deezer devolve varias copias da mesma faixa: pede mais para sobrarem 5 diferentes.
@@ -103,23 +113,8 @@ export function createApp({
     next();
   });
 
-  const rateLimits = new Map<string | undefined, { start: number; count: number }>();
-  function rateLimit(maxPerMin: number): RequestHandler {
-    return (req, res, next) => {
-      const ip = req.ip;
-      const time = now();
-      const entry = rateLimits.get(ip);
-      if (entry && time - entry.start < 60000) {
-        if (entry.count >= maxPerMin) {
-          return res.status(429).json({ error: 'muitas requisições. tente novamente em breve.' });
-        }
-        entry.count++;
-      } else {
-        rateLimits.set(ip, { start: time, count: 1 });
-      }
-      next();
-    };
-  }
+  const searchLimit = createRateLimit(SEARCHES_PER_MIN, now);
+  const downloadLimit = createRateLimit(DOWNLOADS_PER_MIN, now);
 
   app.use(express.static(publicDir));
 
@@ -173,6 +168,36 @@ export function createApp({
   }
 
   const audioCache = new Map<string, Buffer>();
+  // Um download so por dia e modo: quem pede enquanto ele anda espera o mesmo.
+  const downloads = new Map<string, Promise<Buffer | null>>();
+
+  // Baixa o audio e guarda; null quando o Deezer nao entregou (o motivo vai para o log).
+  async function downloadAudio(track: CalendarEntry, day: string, mode: string): Promise<Buffer | null> {
+    const fresh = await freshPreview(track, day);
+    if (!fresh.preview) return null;
+    try {
+      const audioRes = await fetchFn(fresh.preview, { signal: AbortSignal.timeout(AUDIO_TIMEOUT_MS) });
+      if (!audioRes.ok) throw new Error(`HTTP ${audioRes.status}`);
+      const type = audioRes.headers.get('content-type') || '';
+      const buffer = Buffer.from(await audioRes.arrayBuffer());
+      if (!type.startsWith('audio/') || buffer.length === 0) {
+        throw new Error(`resposta invalida (${type || 'sem tipo'}, ${buffer.length} bytes)`);
+      }
+
+      const today = calendar.gameDay(now());
+      const keep = [today, addDays(today, -1)];
+      for (const [key] of audioCache) {
+        if (!keep.some(d => key.startsWith(d))) audioCache.delete(key);
+      }
+      audioCache.set(`${day}:${mode}`, buffer);
+      return buffer;
+    } catch (err) {
+      console.warn(`Deezer: audio do modo "${mode}" falhou (${(err as Error).message})`);
+      // O link pode ter expirado: a proxima tentativa pede um novo ao Deezer.
+      previewCache.delete(previewKey(track, day));
+      return null;
+    }
+  }
 
   app.get('/api/preview', async (req, res) => {
     const mode = req.query.mode || 'popular';
@@ -186,6 +211,8 @@ export function createApp({
     // continua sendo o da musica que ele esta tentando adivinhar (so hoje ou ontem).
     const today = calendar.gameDay(time);
     const day = calendar.previewDay(req.query.day, time);
+    // Tocar a musica de hoje para quem adivinha a de anteontem enganaria o jogador.
+    if (!day) return res.status(404).json({ error: DAY_ERROR });
     const audioCacheKey = `${day}:${mode}`;
     // Sem o dia no endereco, o navegador so pode guardar o audio ate a virada.
     const maxAge = day === today ? calendar.secondsToNextDay(time) : 3600;
@@ -195,30 +222,15 @@ export function createApp({
 
     const track = calendar.entry(mode as string, day, category.tracks);
     if (!track) return res.status(503).json({ error: CALENDAR_ERROR });
-    const fresh = await freshPreview(track, day);
-    if (!fresh.preview) return res.status(502).json({ error: AUDIO_ERROR });
-
-    try {
-      const audioRes = await fetchFn(fresh.preview, { signal: AbortSignal.timeout(AUDIO_TIMEOUT_MS) });
-      if (!audioRes.ok) throw new Error(`HTTP ${audioRes.status}`);
-      const type = audioRes.headers.get('content-type') || '';
-      const buffer = Buffer.from(await audioRes.arrayBuffer());
-      if (!type.startsWith('audio/') || buffer.length === 0) {
-        throw new Error(`resposta invalida (${type || 'sem tipo'}, ${buffer.length} bytes)`);
-      }
-
-      const keep = [today, addDays(today, -1)];
-      for (const [key] of audioCache) {
-        if (!keep.some(d => key.startsWith(d))) audioCache.delete(key);
-      }
-      audioCache.set(audioCacheKey, buffer);
-      sendAudio(req, res, buffer, maxAge);
-    } catch (err) {
-      console.warn(`Deezer: audio do modo "${mode}" falhou (${(err as Error).message})`);
-      // O link pode ter expirado: a proxima tentativa pede um novo ao Deezer.
-      previewCache.delete(previewKey(track, day));
-      res.status(502).json({ error: AUDIO_ERROR });
+    let download = downloads.get(audioCacheKey);
+    if (!download) {
+      if (!downloadLimit.allow(req.ip)) return res.status(429).json({ error: LIMIT_ERROR });
+      download = downloadAudio(track, day, mode as string).finally(() => downloads.delete(audioCacheKey));
+      downloads.set(audioCacheKey, download);
     }
+    const buffer = await download;
+    if (!buffer) return res.status(502).json({ error: AUDIO_ERROR });
+    sendAudio(req, res, buffer, maxAge);
   });
 
   app.get('/api/today', (req, res) => {
@@ -251,15 +263,18 @@ export function createApp({
 
   const searchCache = new Map<string, { data: SearchResult[]; ts: number }>();
 
-  app.get('/api/search', rateLimit(60), async (req, res) => {
+  app.get('/api/search', async (req, res) => {
     // O q pode vir como array ou objeto (?q=a&q=b, ?q[x]=1): so texto vale.
-    const q = (typeof req.query.q === 'string' ? req.query.q : '').trim().toLowerCase();
+    const text = (typeof req.query.q === 'string' ? req.query.q : '').trim();
+    if (text.length > SEARCH_MAX_CHARS) return res.status(400).json({ error: QUERY_ERROR });
+    const q = text.toLowerCase();
     if (q.length < 2) return res.json([]);
 
     const cached = searchCache.get(q);
     if (cached && now() - cached.ts < SEARCH_CACHE_TTL) {
       return res.json(cached.data);
     }
+    if (!searchLimit.allow(req.ip)) return res.status(429).json({ error: LIMIT_ERROR });
 
     try {
       const data = await deezer(`/search/track?q=${encodeURIComponent(q)}&limit=${SEARCH_DEEZER_LIMIT}`);
@@ -303,10 +318,8 @@ export function createApp({
   // gravar o que ficou so na memoria. Usa a lista atual (a do ultimo reload).
   const syncCalendar = (): boolean => calendar.sync(tracksData, now());
   function pruneRateLimits(): void {
-    const time = now();
-    for (const [ip, entry] of rateLimits) {
-      if (time - entry.start > 60000) rateLimits.delete(ip);
-    }
+    searchLimit.prune();
+    downloadLimit.prune();
   }
   function prunePreviewCache(): void {
     const today = calendar.gameDay(now());

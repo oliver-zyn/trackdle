@@ -51,14 +51,15 @@ test('na troca de fuso, as datas seguem consecutivas e o nextDayIn aponta a troc
   assert.equal(hours('2027-01-13'), 24);
 });
 
-test('preview aceita hoje e ontem; qualquer outro valor vira hoje (inclusive na virada)', t => {
+test('preview aceita hoje e ontem, recusa outro dia, e o que não é um dia vira hoje (inclusive na virada)', t => {
   const calendar = new Calendar({ file: path.join(tempDir(t), 'calendar.json'), start: START, log: quietLog });
   const now = at('2027-01-12T03:30:00Z'); // 00h30 de Brasilia do primeiro dia novo
   assert.ok(calendar.sync(inventedTracks(), now));
   assert.equal(calendar.gameDay(now), '2027-01-12');
   assert.equal(calendar.previewDay('2027-01-12', now), '2027-01-12');
   assert.equal(calendar.previewDay('2027-01-11', now), '2027-01-11');
-  for (const other of ['2027-01-10', '2027-01-13', 'ontem', '', undefined, ['2027-01-11'], { day: '2027-01-11' }]) {
+  for (const other of ['2027-01-10', '2027-01-13', '2026-12-01']) assert.equal(calendar.previewDay(other, now), null, other);
+  for (const other of ['2027-02-30', 'ontem', '', undefined, ['2027-01-11'], { day: '2027-01-11' }]) {
     assert.equal(calendar.previewDay(other, now), '2027-01-12', `previewDay(${JSON.stringify(other)})`);
   }
 });

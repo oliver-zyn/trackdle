@@ -402,11 +402,12 @@ export class Calendar {
     return secondsToNextDay(now, this.start);
   }
 
-  // O front manda o dia que carregou: aceita hoje ou ontem; o resto vira hoje.
-  previewDay(param: unknown, now: number): string {
+  // O front manda o dia que carregou: aceita hoje ou ontem. Outro dia do calendario da
+  // null (pagina aberta ha dias), e o que nao for um dia vira hoje.
+  previewDay(param: unknown, now: number): string | null {
     const today = this.gameDay(now);
-    const yesterday = addDays(today, -1);
-    return param === yesterday ? yesterday : today;
+    if (!isDay(param) || param === today) return today;
+    return param === addDays(today, -1) ? param : null;
   }
 
   // Musica do dia. Dias anteriores ao calendario seguem a regra antiga.

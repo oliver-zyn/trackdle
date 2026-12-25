@@ -431,7 +431,7 @@ try {
         if (!e || !e.title || !e.artist || e.deezerId === undefined) served.push(`${m} ${today}: sem dados`);
         else if (!tracks[m].tracks.some(x => x.deezerId === e.deezerId)) goneServed++;
         const y = addDays(today, -1);
-        if (c.previewDay(y, t) !== y || c.previewDay(today, t) !== today || c.previewDay('2000-01-01', t) !== today || c.previewDay(undefined, t) !== today) {
+        if (c.previewDay(y, t) !== y || c.previewDay(today, t) !== today || c.previewDay('2000-01-01', t) !== null || c.previewDay(undefined, t) !== today) {
           preview.push(`${today}: dia do preview errado`);
         }
         if (!c.entry(m, y, tracks[m].tracks)) preview.push(`${m} ${y}: ontem sem música`);

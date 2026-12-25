@@ -121,8 +121,8 @@ test('query com colchetes continua recusada mesmo com o modo popular na lista', 
   }
 });
 
-test('/api/preview: áudio de hoje e de ontem; outro dia vira hoje', async t => {
-  const { get, clock, calendar } = await startApp(t);
+test('/api/preview: áudio de hoje e de ontem; outro dia é recusado, e o que não é um dia vira hoje', async t => {
+  const { get, clock, calendar, deezer } = await startApp(t);
   clock.now = at('2030-02-20T15:00:00Z');
   const today = calendar.entry('alfa', '2030-02-20', []);
   const yesterday = calendar.entry('alfa', '2030-02-19', []);
@@ -140,7 +140,16 @@ test('/api/preview: áudio de hoje e de ontem; outro dia vira hoje', async t => 
   assert.equal(res.headers.get('cache-control'), 'public, max-age=3600');
   assert.deepEqual(await audioOf(res), fakeAudio(yesterday.deezerId));
 
-  for (const day of ['2030-02-18', '2030-02-21', 'ontem', '2030-02-19&day=2030-02-20']) {
+  // Pagina aberta ha dois dias: a musica de hoje nao e a que ela esta adivinhando.
+  const calls = deezer.calls.length;
+  for (const day of ['2030-02-18', '2030-02-21', '2029-12-31']) {
+    res = await get(`/api/preview?mode=alfa&day=${day}`);
+    assert.equal(res.status, 404, `day=${day}`);
+    assert.deepEqual(await res.json(), { error: 'o áudio deste dia não está mais disponível. recarregue a página.' });
+  }
+  assert.equal(deezer.calls.length, calls);
+
+  for (const day of ['', 'ontem', '2030-02-30', '2030-02-19&day=2030-02-20']) {
     res = await get(`/api/preview?mode=alfa&day=${day}`);
     assert.deepEqual(await audioOf(res), fakeAudio(today.deezerId), `day=${day}`);
   }
@@ -297,14 +306,100 @@ test('/api/search: 502 quando o Deezer falha', async t => {
   assert.deepEqual(await res.json(), { error: SEARCH_ERROR });
 });
 
-test('/api/search: 60 por minuto por IP, depois 429', async t => {
+// Pede como se viesse de cada endereco (o proxy da frente escreve o X-Forwarded-For).
+const statuses = async (get, path, ips) => {
+  const count = {};
+  for (const [i, ip] of ips.entries()) {
+    const res = await get(path(i), { 'X-Forwarded-For': ip });
+    await res.arrayBuffer();
+    count[res.status] = (count[res.status] || 0) + 1;
+  }
+  return count;
+};
+const repeat = (n, fn) => Array.from({ length: n }, (_, i) => fn(i));
+
+test('/api/search: 60 buscas novas por minuto por IP, depois 429', async t => {
   const { get, clock } = await startApp(t);
-  for (let i = 0; i < 60; i++) assert.equal((await get('/api/search?q=a')).status, 200);
-  const blocked = await get('/api/search?q=a');
+  for (let i = 0; i < 60; i++) assert.equal((await get(`/api/search?q=nova${i}`)).status, 200);
+  const blocked = await get('/api/search?q=outra');
   assert.equal(blocked.status, 429);
   assert.deepEqual(await blocked.json(), { error: 'muitas requisições. tente novamente em breve.' });
+  // Texto curto e busca ja guardada nao vao ao Deezer: seguem valendo.
+  for (const q of ['a', 'nova0', 'NOVA59']) assert.equal((await get(`/api/search?q=${q}`)).status, 200, q);
   clock.now += 60000;
-  assert.equal((await get('/api/search?q=a')).status, 200);
+  assert.equal((await get('/api/search?q=outra')).status, 200);
+});
+
+test('/api/search: busca repetida não gasta o limite de quem divide o IP', async t => {
+  const { get } = await startApp(t);
+  // 40 jogadores no mesmo IP, cada um com as mesmas 5 buscas.
+  for (let i = 0; i < 200; i++) assert.equal((await get(`/api/search?q=musica${i % 5}`)).status, 200);
+});
+
+test('/api/search: o limite conta a rede /64 do IPv6 como um só', async t => {
+  const { get } = await startApp(t, { trustProxy: 1 });
+  const same = repeat(70, i => `2001:db8:1:1::${(i + 1).toString(16)}`);
+  assert.deepEqual(await statuses(get, i => `/api/search?q=casa${i}`, same), { 200: 60, 429: 10 });
+  // Outra rede e outros IPv4 nao sao afetados.
+  const others = repeat(70, i => (i % 2 ? `2001:db8:1:${(i + 2).toString(16)}::1` : `203.0.113.${i + 1}`));
+  assert.deepEqual(await statuses(get, i => `/api/search?q=rua${i}`, others), { 200: 70 });
+});
+
+test('/api/search: texto com mais de 100 letras é recusado sem ir ao Deezer', async t => {
+  const { get, deezer } = await startApp(t);
+  assert.equal((await get(`/api/search?q=%20${'a'.repeat(100)}%20`)).status, 200);
+  assert.equal(deezer.calls.length, 1);
+  for (const n of [101, 14000]) {
+    const res = await get(`/api/search?q=${'b'.repeat(n)}`);
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'busca longa demais. use até 100 letras.' });
+  }
+  assert.equal(deezer.calls.length, 1);
+});
+
+test('/api/preview: pedidos juntos dividem um download só', async t => {
+  const deezer = fakeDeezer();
+  const answer = deezer.fetch;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  let waiting = 0;
+  deezer.fetch = async url => {
+    waiting++;
+    await gate;
+    return answer(url);
+  };
+  const { get, calendar } = await startApp(t, { deezer });
+  const today = fakeAudio(calendar.entry('alfa', '2030-02-20', []).deezerId);
+  const yesterday = fakeAudio(calendar.entry('alfa', '2030-02-19', []).deezerId);
+  const all = repeat(80, i => get(`/api/preview?mode=alfa&day=2030-02-${i % 2 ? 19 : 20}`, i % 4 ? {} : { Range: 'bytes=0-9' }));
+  while (!waiting) await new Promise(resolve => setTimeout(resolve, 5));
+  await new Promise(resolve => setTimeout(resolve, 150)); // os 80 ja chegaram
+  release();
+  for (const [i, res] of (await Promise.all(all)).entries()) {
+    assert.equal(res.status, i % 4 ? 200 : 206);
+    assert.deepEqual(await audioOf(res), (i % 2 ? yesterday : today).subarray(0, i % 4 ? 1000 : 10));
+  }
+  assert.equal(deezer.calls.length, 4); // /track/<id> e o mp3 de cada dia
+});
+
+test('/api/preview: com o Deezer fora do ar, um IP só dispara 20 downloads por minuto', async t => {
+  const deezer = fakeDeezer({ fail: ['deezer.com', 'cdn.teste.invalid'] });
+  const { get, clock } = await startApp(t, { deezer, trustProxy: 1 });
+  const one = repeat(200, () => '203.0.113.9');
+  assert.deepEqual(await statuses(get, () => '/api/preview?mode=alfa', one), { 502: 20, 429: 180 });
+  assert.equal(deezer.calls.length, 60);
+
+  // O Deezer volta: outro jogador baixa o audio, e ele passa a valer ate para o IP no limite.
+  deezer.recover();
+  assert.deepEqual(await statuses(get, () => '/api/preview?mode=alfa', ['203.0.113.9', '203.0.113.10', '203.0.113.9']), { 429: 1, 200: 2 });
+  clock.now += 60000;
+  assert.deepEqual(await statuses(get, () => '/api/preview?mode=beta', ['203.0.113.9']), { 200: 1 });
+});
+
+test('/api/preview: muita gente no mesmo IP joga todos os modos sem ser barrada', async t => {
+  const { get } = await startApp(t, { trustProxy: 1 });
+  const crowd = repeat(600, () => '203.0.113.9');
+  assert.deepEqual(await statuses(get, i => `/api/preview?mode=${i % 2 ? 'alfa' : 'beta'}&day=2030-02-${i % 3 ? 20 : 19}`, crowd), { 200: 600 });
 });
 
 test('/api/reload: exige o segredo, relê a lista e responde 500 se falhar', async t => {
