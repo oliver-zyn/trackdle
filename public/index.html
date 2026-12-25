@@ -106,6 +106,11 @@
           <div class="pips" id="pips"></div>
         </div>
 
+        <div class="day-notice hidden" id="day-notice">
+          <p id="day-notice-text" role="status"></p>
+          <button class="btn-new-day" id="btn-new-day">jogar a de hoje</button>
+        </div>
+
         <div class="player">
           <div class="player-top">
             <button
@@ -206,6 +211,7 @@
               type="text"
               placeholder="nome da música ou artista..."
               autocomplete="off"
+              maxlength="100"
               role="combobox"
               aria-label="nome da música ou artista"
               aria-autocomplete="list"
@@ -266,6 +272,9 @@
         >
         <div class="next" id="modal-next"></div>
         <p class="modal-countdown" id="modal-countdown"></p>
+        <button class="btn-new-day hidden" id="btn-modal-new-day">
+          jogar a de hoje
+        </button>
         <button class="btn-close" id="btn-close-modal">fechar</button>
       </div>
     </div>

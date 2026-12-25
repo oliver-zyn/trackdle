@@ -28,9 +28,8 @@ function startCountdown() {
   const update = () => {
     const daily = today();
     const left = formatRemaining(daily.nextDayIn * 1000 - (Date.now() - daily.loadedAt));
-    el.textContent = left
-      ? `próxima música em ${left}`
-      : 'nova música disponível! recarregue a página';
+    el.textContent = left ? `próxima música em ${left}` : 'já tem música nova!';
+    byId('btn-modal-new-day').classList.toggle('hidden', Boolean(left));
   };
   update();
   countdownInterval = window.setInterval(update, 1000);
@@ -219,6 +218,8 @@ export function initModals(switchMode) {
   byId('btn-see-result').addEventListener('click', showModal);
   byId('btn-share').addEventListener('click', share);
   byId('btn-close-modal').addEventListener('click', hideModal);
+  // O modo atual com o dia acabado carrega a musica nova.
+  byId('btn-modal-new-day').addEventListener('click', () => goToMode(game.currentMode));
   byId('btn-close-stats').addEventListener('click', () => close('stats-modal'));
   byId('btn-close-help').addEventListener('click', () => close('help-modal'));
 
