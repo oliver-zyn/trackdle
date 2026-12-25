@@ -1,0 +1,117 @@
+// Contraste, area de toque e papeis de leitor de tela, lidos do CSS e do HTML. O tamanho na
+// tela e o foco dependem do navegador e ficam fora daqui.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { suggestionsNote } from '../public/js/rules.js';
+
+const publicDir = fileURLToPath(new URL('../public/', import.meta.url));
+const html = readFileSync(`${publicDir}index.html`, 'utf8');
+const css = readFileSync(`${publicDir}style.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const scripts = readdirSync(`${publicDir}js`).map(f => readFileSync(`${publicDir}js/${f}`, 'utf8')).join('\n');
+
+const tokens = Object.fromEntries([...css.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(m => [m[1], m[2]]));
+// Regras simples do arquivo: [seletores, corpo].
+const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  .map(([, selectors, body]) => [selectors.split(',').map(s => s.trim()), body]);
+
+/** "#rrggbb" ou "rgba(r, g, b, a)" em [r, g, b, a]. */
+function parse(color) {
+  if (color.startsWith('#')) return [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16)).concat(1);
+  const [r, g, b, a = 1] = color.match(/[\d.]+/g).map(Number);
+  return [r, g, b, a];
+}
+/** Cor que aparece quando "top" e pintada sobre um fundo opaco. */
+function over(top, base) {
+  const [t, b] = [parse(top), parse(base)];
+  const hex = [0, 1, 2].map(i => Math.round(t[i] * t[3] + b[i] * (1 - t[3])).toString(16).padStart(2, '0'));
+  return `#${hex.join('')}`;
+}
+function luminance(color) {
+  const [r, g, b] = parse(color).slice(0, 3).map(v => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function contrast(text, base) {
+  const [a, b] = [luminance(over(text, base)), luminance(base)].sort((x, y) => y - x);
+  return (a + 0.05) / (b + 0.05);
+}
+
+test('contraste: a conta bate com os extremos conhecidos', () => {
+  assert.equal(contrast('#ffffff', '#000000'), 21);
+  assert.equal(contrast('#777777', '#777777'), 1);
+});
+
+test('contraste: todo texto usa uma cor com pelo menos 4,5:1', () => {
+  // Da pagina, das janelas, do player, da lista de sugestoes e das pilulas dos modos.
+  const dark = [tokens['--bg'], tokens['--surface'], tokens['--surface2'], '#1c1a16', over('rgba(255, 255, 255, 0.05)', tokens['--bg'])];
+  const bases = {
+    '--text': [...dark, over('rgba(217, 95, 95, 0.08)', tokens['--surface2']), over('rgba(255, 255, 255, 0.1)', tokens['--surface'])],
+    '--soft': dark, '--muted': dark, '--amber': dark, '--green': dark, '--red': dark,
+    '--ink': [tokens['--amber']],
+  };
+  for (const [token, list] of Object.entries(bases)) {
+    for (const base of list) {
+      const ratio = contrast(tokens[token], base);
+      assert.ok(ratio >= 4.5, `${token} sobre ${base}: ${ratio.toFixed(2)}`);
+    }
+  }
+  // Cor solta num seletor escaparia da conta acima.
+  for (const [selectors, body] of rules) {
+    for (const [, value] of body.matchAll(/(?:^|[;\s])color:\s*([^;]+);/g)) {
+      const token = value.match(/^var\((--[\w-]+)\)$/)?.[1] ?? value;
+      assert.ok(token in bases, `${selectors.join(', ')}: ${value}`);
+    }
+  }
+  assert.equal(/style="color/.test(scripts + html), false);
+});
+
+test('toque: todo botão, link e campo tem pelo menos 44 px de altura', () => {
+  assert.equal(tokens['--tap'], '44px');
+  const tall = new Set(rules
+    .filter(([, body]) => /(?:^|[;\s])(?:min-)?height:\s*var\(--tap\)/.test(body))
+    .flatMap(([selectors]) => selectors));
+  // Maiores que o minimo, com medida propria.
+  for (const [selector, height] of [['.btn-play', 'height: 46px'], ['.sug-item', 'min-height: 48px']]) {
+    assert.ok(rules.some(([s, body]) => s.includes(selector) && body.includes(height)), selector);
+    tall.add(selector);
+  }
+  const classes = [
+    ...[...html.matchAll(/<(?:button|a|input)\s[^>]*?class="([^"]+)"/g)].map(m => m[1]),
+    ...[...scripts.matchAll(/<button[^>]*class="([^"]+)"/g)].map(m => m[1]),
+    'mode-btn', 'sug-item',
+  ];
+  assert.ok(classes.length >= 15);
+  for (const names of classes) {
+    assert.ok(names.split(/\s+/).some(c => tall.has(`.${c}`)), names);
+  }
+  assert.ok(tall.has('.next-grid button'));
+});
+
+test('janelas: cada uma é um diálogo com título e recebe o foco', () => {
+  const overlays = html.split('<div class="overlay hidden"').slice(1);
+  assert.equal(overlays.length, 3);
+  for (const overlay of overlays) {
+    const panel = overlay.match(/<div\s+class="modal"([^>]*)>/)[1];
+    assert.match(panel, /role="dialog"/);
+    assert.match(panel, /aria-modal="true"/);
+    assert.match(panel, /tabindex="-1"/);
+    const title = panel.match(/aria-labelledby="([^"]+)"/)[1];
+    assert.ok(overlay.includes(`id="${title}"`), title);
+  }
+});
+
+test('leitor de tela: a busca é uma lista de opções e o volume tem nome', () => {
+  const field = html.match(/<input\s[^>]*id="ginput"[^>]*>/)[0];
+  assert.match(field, /role="combobox"/);
+  assert.match(field, /aria-label="/);
+  assert.match(field, /aria-controls="sug-list"/);
+  assert.match(html, /id="search-status" role="status"/);
+  assert.match(html.match(/<input\s[^>]*id="volume-slider"[^>]*>/)[0], /aria-label="volume"/);
+  assert.match(html.match(/<button\s[^>]*id="btn-mute"[^>]*>/)[0], /aria-label="/);
+  assert.equal(suggestionsNote(5), '5 sugestões. setas para navegar, enter escolhe a primeira.');
+  assert.match(suggestionsNote(1), /^1 sugestão\./);
+});

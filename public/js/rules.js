@@ -120,6 +120,14 @@ export function shareText({ dayNumber, modeName, guesses, phase, url }) {
 }
 
 /**
+ * O que o leitor de tela ouve quando as sugestoes chegam.
+ * @param {number} count
+ */
+export function suggestionsNote(count) {
+  return `${count} ${count === 1 ? 'sugestão' : 'sugestões'}. setas para navegar, enter escolhe a primeira.`;
+}
+
+/**
  * Endereco que abre o jogo direto num modo.
  * @param {string} origin
  * @param {string} mode

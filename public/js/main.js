@@ -54,7 +54,7 @@ byId('btn-retry').addEventListener('click', () => {
   if (game.modes.length) loadDaily(); else init();
 });
 byId('btn-play').addEventListener('click', togglePlay);
-byId('volume-icon').addEventListener('click', toggleMute);
+byId('btn-mute').addEventListener('click', toggleMute);
 const slider = inputById('volume-slider');
 slider.addEventListener('input', () => setVolume(slider.value));
 byId('btn-audio-retry').addEventListener('click', retryAudio);

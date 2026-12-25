@@ -136,5 +136,7 @@ export function toggleMute() {
 }
 
 function updateVolumeIcon() {
-  byId('volume-waves').style.display = audioEl.volume === 0 ? 'none' : '';
+  const muted = audioEl.volume === 0;
+  byId('volume-waves').style.display = muted ? 'none' : '';
+  byId('btn-mute').setAttribute('aria-pressed', String(muted));
 }

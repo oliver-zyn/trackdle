@@ -43,7 +43,7 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <div class="wrap">
+    <div class="wrap" id="page">
       <div class="logo">
         <span class="logo-disc">&#9673;</span>
         <h1>TRACKDLE</h1>
@@ -120,24 +120,31 @@
               <div class="dur-label" id="dur-label">ouvir 1 segundo</div>
             </div>
             <div class="volume-wrap">
-              <svg
-                class="volume-icon"
-                id="volume-icon"
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
+              <button
+                class="btn-mute"
+                id="btn-mute"
+                aria-label="silenciar"
+                aria-pressed="false"
               >
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                <path id="volume-waves" d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-              </svg>
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <path id="volume-waves" d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                </svg>
+              </button>
               <input
                 type="range"
                 class="volume-slider"
                 id="volume-slider"
+                aria-label="volume"
                 min="0"
                 max="100"
                 value="80"
@@ -175,9 +182,15 @@
               type="text"
               placeholder="nome da música ou artista..."
               autocomplete="off"
+              role="combobox"
+              aria-label="nome da música ou artista"
+              aria-autocomplete="list"
+              aria-expanded="false"
+              aria-controls="sug-list"
             />
             <div class="dropdown hidden" id="dropdown"></div>
           </div>
+          <p class="sr-only" id="search-status" role="status"></p>
           <div class="input-row">
             <button class="btn-skip" id="btn-skip">pular &#8594;</button>
             <span class="att-left" id="att-left">5 tentativas restantes</span>
@@ -187,7 +200,13 @@
     </div>
 
     <div class="overlay hidden" id="modal">
-      <div class="modal">
+      <div
+        class="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-title"
+        tabindex="-1"
+      >
         <img class="modal-cover" id="modal-cover" src="" alt="" />
         <p class="modal-title" id="modal-title"></p>
         <p class="modal-album" id="modal-album"></p>
@@ -222,8 +241,16 @@
     </div>
 
     <div class="overlay hidden" id="stats-modal">
-      <div class="modal">
-        <p class="modal-title" style="margin-bottom: 20px">estatísticas</p>
+      <div
+        class="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="stats-title"
+        tabindex="-1"
+      >
+        <p class="modal-title" id="stats-title" style="margin-bottom: 20px">
+          estatísticas
+        </p>
         <div class="stats-grid" id="stats-grid"></div>
         <p class="dist-title">distribuição de tentativas</p>
         <div id="stats-dist"></div>
@@ -238,8 +265,16 @@
     </div>
 
     <div class="overlay hidden" id="help-modal">
-      <div class="modal">
-        <p class="modal-title" style="margin-bottom: 20px">como jogar</p>
+      <div
+        class="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="help-title"
+        tabindex="-1"
+      >
+        <p class="modal-title" id="help-title" style="margin-bottom: 20px">
+          como jogar
+        </p>
         <div class="help-content">
           <p>
             adivinhe a <strong>música do dia</strong> ouvindo trechos cada vez

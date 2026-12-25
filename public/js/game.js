@@ -28,9 +28,14 @@ export function showLoadError(err) {
 
 export function renderModes() {
   const wrap = byId('mode-selector');
+  // Os botoes sao refeitos: quem trocou de modo pelo teclado continua no mesmo botao.
+  const focused = wrap.contains(document.activeElement)
+    ? /** @type {HTMLElement} */ (document.activeElement).dataset.mode : undefined;
   wrap.innerHTML = '';
   game.modes.forEach(m => {
     const btn = document.createElement('button');
+    btn.dataset.mode = m.id;
+    btn.setAttribute('aria-pressed', String(m.id === game.currentMode));
     btn.className = 'mode-btn' + (m.id === game.currentMode ? ' active' : '');
     btn.textContent = m.name;
     btn.title = m.description;
@@ -46,6 +51,7 @@ export function renderModes() {
     }
     btn.addEventListener('click', () => switchMode(m.id));
     wrap.appendChild(btn);
+    if (m.id === focused) btn.focus();
   });
 }
 
@@ -98,7 +104,7 @@ function initGame() {
   document.querySelector('.cover-frame')?.classList.remove('won');
   byId('history').innerHTML = '';
   inputById('ginput').value = '';
-  byId('modal').classList.add('hidden');
+  hideModal();
   startAudio();
 
   const saved = loadState();
@@ -175,15 +181,12 @@ function vibrate(pattern) {
 function addGuessRow(g, animate) {
   const hist = byId('history');
   const row = document.createElement('div');
-  row.className = 'guess-row';
-  const sameArtist = !g.correct && !g.skipped && g.correctArtist;
-  if (sameArtist) row.classList.add('guess-row-artist');
+  const kind = g.correct ? 'hit' : g.skipped ? 'skip' : g.correctArtist ? 'artist' : 'miss';
+  row.className = `guess-row guess-row-${kind}`;
   if (!animate) row.style.animation = 'none';
-  const icon = g.correct ? '\u2713' : g.skipped ? '\u2013' : sameArtist ? '~' : '\u2717';
-  const color = g.correct ? '#5CB85C' : sameArtist ? '#E8A020' : g.skipped ? '#666' : '#D95F5F';
+  const icon = { hit: '\u2713', skip: '\u2013', artist: '~', miss: '\u2717' }[kind];
   const text = g.skipped ? 'pulado' : `${esc(g.title ?? '')}  \u00B7  ${esc(g.artist ?? '')}`;
-  const tc = g.skipped ? 'rgba(245,240,232,0.28)' : 'rgba(245,240,232,0.82)';
-  row.innerHTML = `<span class="guess-icon" style="color:${color}">${icon}</span><span class="guess-text" style="color:${tc}">${text}</span>`;
+  row.innerHTML = `<span class="guess-icon">${icon}</span><span class="guess-text">${text}</span>`;
   hist.appendChild(row);
 }
 
