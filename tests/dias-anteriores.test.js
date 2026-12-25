@@ -186,6 +186,15 @@ test('Deezer fora do ar não marca o dia como indisponível', async t => {
   assert.equal((await app.get('/api/days/preview?mode=alfa&day=2030-02-18')).status, 200);
 });
 
+test('a faixa sumiu, mas a busca pela mesma música falhou: ainda não é indisponível', async t => {
+  const gone = new Set();
+  const app = await startApp(t, { deezer: fakeDeezer({ gone, fail: ['/search/track'] }) });
+  gone.add(app.calendar.entry('alfa', '2030-02-18', []).deezerId);
+  assert.equal((await body(await app.get('/api/days/song?mode=alfa&day=2030-02-18'))).audio, true);
+  app.deezer.recover();
+  assert.equal((await body(await app.get('/api/days/song?mode=alfa&day=2030-02-18'))).audio, false);
+});
+
 test('limites: quem joga vários dias não gasta o da música de hoje, e um IP não barra os outros', async t => {
   const app = await startApp(t, { trustProxy: 1, now: at('2030-03-08T12:00:00Z') });
   const days = (await body(await app.get('/api/days?mode=alfa'))).map(d => d.day);

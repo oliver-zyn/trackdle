@@ -309,6 +309,6 @@ test('música nova a caminho não entra por cima do dia anterior que abriu antes
   assert.equal(visible('past-bar'), true);
   release();
   await settle();
-  assert.equal(visible('past-bar'), true);
+  assert.deepEqual([visible('past-bar'), visible('day-notice'), $('logo-sub').textContent], [true, false, 'música de terça-feira, 02/03']);
   assert.match($('audio').src, /day=2027-03-02/);
 });
